@@ -7,6 +7,7 @@ from reminders.exceptions import MissingUser
 from reminders.reminders import Format
 from reminders.reminders import Reminders
 from reminders.reminders import ROW_HEADER
+from reminders.reminders import What
 
 __all__ = [
     'AmbiguousUser',
@@ -18,4 +19,5 @@ __all__ = [
     'Reminders',
     'ROW_HEADER',
     'SafeConfigParser',
+    'What',
 ]

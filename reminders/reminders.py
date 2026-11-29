@@ -258,7 +258,11 @@ class Reminders:
         message['Subject'] = self.config.mail_subject
         message['From'] = self.config.mail_from
         message['To'] = to_user
-        message['CC'] = self.config.mail_cc
+        # A configured CC is a list of addresses; the header itself is one string.
+        if isinstance(self.config.mail_cc, list):
+            message['CC'] = ', '.join(self.config.mail_cc)
+        else:
+            message['CC'] = self.config.mail_cc
         message.attach(MIMEText(body, "html"))
         server.sendmail(self.config.mail_from, to, message.as_string())
         return
