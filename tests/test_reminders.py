@@ -1,3 +1,4 @@
+import runpy
 import unittest
 
 from contextlib import redirect_stdout
@@ -5,6 +6,7 @@ from io import StringIO
 from typing import Dict
 from typing import List
 from typing import Tuple
+from unittest.mock import MagicMock
 from unittest.mock import patch
 
 from datetime import datetime
@@ -13,6 +15,8 @@ from reminders import Format
 from reminders import MissingUser
 from reminders import Reminders
 from reminders import ROW_HEADER
+from reminders import What
+from reminders.reminders import main
 
 
 class TestReminders(unittest.TestCase):
@@ -373,3 +377,177 @@ class TestReminders(unittest.TestCase):
         result, output = self.run_and_capture(uut, args)
         self.assertEqual(3, result)
         self.assertTrue(output.startswith('Invalid actions:'))
+
+    def test_reminders_get_time(self):
+        uut = Reminders()
+        moment = datetime(2030, 3, 24, 15, 45)
+        self.assertEqual(moment.date(), uut._get_time(moment))
+        # A date is not a datetime, and non-dates have no deadline to sort on.
+        self.assertIsNone(uut._get_time(moment.date()))
+        self.assertIsNone(uut._get_time('2030-03-24'))
+
+    def test_reminders_substitute(self):
+        uut = Reminders()
+        user = {'First': 'Fred'}
+        # The field pattern does not cross newlines, matching the message templates.
+        self.assertEqual('Fred\nin 9 days', uut.substitute('{First}\nin {days} days', user, 9))
+        with self.assertRaises(ValueError) as caught:
+            uut.substitute('Hello {Missing}', user, 9)
+        self.assertEqual("Missing user field='Missing'", str(caught.exception))
+
+    def test_reminders_send_email_cc(self):
+        uut = Reminders()
+        uut.config.parse_config('example/config.ini')
+        users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
+        actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+        user = users[0]
+        server = MagicMock()
+
+        uut.config.mail_cc = 'boss@example.com'
+        uut.send_email_via_server(server, user, actions[:1], 14)
+        sender, recipients, payload = server.sendmail.call_args.args
+        self.assertEqual(uut.config.mail_from, sender)
+        self.assertEqual([user.get('Email'), 'boss@example.com'], recipients)
+        self.assertIn('Hi Fred', payload)
+        self.assertIn('CC: boss@example.com', payload)
+        self.assertIn('SG1', payload)
+
+        server.sendmail.reset_mock()
+        uut.config.mail_cc = ['a@example.com', 'b@example.com']
+        uut.send_email_via_server(server, user, actions[:1], 14)
+        sender, recipients, payload = server.sendmail.call_args.args
+        self.assertEqual(uut.config.mail_from, sender)
+        self.assertEqual([user.get('Email'), 'a@example.com', 'b@example.com'], recipients)
+        self.assertIn('CC: a@example.com, b@example.com', payload)
+
+    @patch('reminders.reminders.SMTP')
+    @patch('reminders.reminders.getpass', return_value='s3cret')
+    def test_reminders_get_email_server_prompts(self, mock_getpass, mock_smtp):
+        uut = Reminders()
+        uut.config.parse_config('example/config.ini')
+        self.assertIsNone(uut.config.mail_password)
+
+        server = uut.get_email_server()
+
+        mock_getpass.assert_called_once_with(f"{uut.config.mail_from} email password:")
+        mock_smtp.assert_called_once_with(uut.config.mail_server, uut.config.mail_port)
+        instance = mock_smtp.return_value
+        instance.starttls.assert_called_once_with()
+        instance.login.assert_called_once_with(uut.config.mail_from, 's3cret')
+        self.assertIs(server, instance)
+
+    def test_reminders_prompt_for_what(self):
+        uut = Reminders()
+        uut.config.parse_config('example/config.ini')
+        users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
+        actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+        user = users[0]
+        stdout = StringIO()
+        with (
+            patch('builtins.input', side_effect=['show', 'nope', 'email']) as mock_input,
+            redirect_stdout(stdout),
+        ):
+            what = uut.prompt_for_what(user, actions[:1])
+        self.assertEqual(What.EMAIL, what)
+        self.assertEqual(3, mock_input.call_count)
+        output = stdout.getvalue()
+        name = user.get(uut.config.hdr_user)
+        self.assertIn(f"{name}: 1", output)
+        self.assertEqual(1, output.count(f"  {What.SKIP} - skip sending email to this user"))
+        self.assertIn(f"  {What.EMAIL} - send email to {user.get(uut.config.hdr_email)}", output)
+        self.assertIn('SG1', output)
+
+    @patch('reminders.reminders.Reminders.send_email_via_server')
+    @patch('reminders.reminders.Reminders.get_email_server')
+    @patch('reminders.reminders.Reminders.prompt_for_what', side_effect=[What.SKIP, What.EMAIL, What.EMAIL])
+    def test_reminders_interactive_send_email(self, mock_prompt, mock_server, mock_send):
+        uut = Reminders()
+        uut.config.parse_config('example/config.ini')
+        users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
+        actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+        user_actions = [
+            (users[0], actions[:1]),
+            (users[1], actions[1:2]),
+            (users[2], actions[2:3]),
+        ]
+        server = MagicMock()
+        mock_server.return_value = server
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            uut.interactive_send_email(user_actions, 10)
+
+        self.assertEqual(3, mock_prompt.call_count)
+        mock_server.assert_called_once()
+        self.assertEqual(
+            [
+                (server, users[1], actions[1:2], 10),
+                (server, users[2], actions[2:3], 10),
+            ],
+            [call.args for call in mock_send.call_args_list],
+        )
+        server.quit.assert_called_once()
+        self.assertIn('No more users', stdout.getvalue())
+
+    @patch('reminders.reminders.Reminders.send_email_via_server')
+    @patch('reminders.reminders.Reminders.get_email_server')
+    @patch('reminders.reminders.Reminders.prompt_for_what', return_value=What.EXIT)
+    def test_reminders_interactive_exit(self, mock_prompt, mock_server, mock_send):
+        uut = Reminders()
+        uut.config.parse_config('example/config.ini')
+        users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
+        actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+        user_actions = [
+            (users[0], actions[:1]),
+            (users[1], actions[1:2]),
+        ]
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            uut.interactive_send_email(user_actions, 10)
+
+        mock_prompt.assert_called_once()
+        mock_server.assert_not_called()
+        mock_send.assert_not_called()
+        self.assertIn('No more users', stdout.getvalue())
+
+    @patch('reminders.reminders.SMTP')
+    @patch('builtins.input', side_effect=['email', 'skip', 'exit'])
+    def test_reminders_run_interactive(self, mock_input, mock_smtp):
+        uut = Reminders()
+        uut.config.mail_password = 'abc123'
+
+        args = [
+            '-i',
+            '-c',
+            'example/config.ini',
+            '-s',
+            'example/bedrock.xlsx',
+        ]
+        result, output = self.run_and_capture(uut, args)
+        self.assertEqual(0, result)
+        self.assertEqual(3, mock_input.call_count)
+        instance = mock_smtp.return_value
+        instance.login.assert_called_once_with(uut.config.mail_from, 'abc123')
+        self.assertEqual(1, instance.sendmail.call_count)
+        instance.quit.assert_called_once()
+        self.assertIn('No more users', output)
+        self.assertIn("Barney Rubble's action?", output)
+
+    @patch('reminders.reminders.sys.exit')
+    @patch('reminders.reminders.Reminders.run', return_value=0)
+    def test_reminders_main(self, mock_run, mock_exit):
+        with patch('reminders.reminders.sys.argv', ['reminders', '-s', 'example/bedrock.xlsx', '-d', '7']):
+            main()
+        mock_run.assert_called_once_with(['-s', 'example/bedrock.xlsx', '-d', '7'])
+        mock_exit.assert_called_once_with(0)
+
+    def test_reminders_module_main(self):
+        argv = [
+            'reminders',
+            '-c',
+            'resources/missing_config.ini',
+            '-s',
+            'example/bedrock.xlsx',
+        ]
+        with patch('sys.argv', argv), patch('sys.exit') as mock_exit, redirect_stdout(StringIO()):
+            runpy.run_path('reminders/reminders.py', run_name='__main__')
+        mock_exit.assert_called_once_with(4)
