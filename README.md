@@ -22,9 +22,16 @@ uv run reminders --help
 
 ## Usage
 
-This program includes many fields to generate emails. A configuration file is required to specify the information to generate the email -- it was too much to try and specify all the required parameters as CLI options.
+This program includes many fields to generate emails. A configuration file is required. It supplies the email and message settings — too many to pass as CLI options. The spreadsheet can be passed as an argument or set in the configuration file.
 
-In addition to the spreadsheet and config file option, here are a couple other options that may be useful:
+Required options:
+* `-c|--config` - configuration file
+
+The spreadsheet is taken from the first of these that is set:
+* `-s|--spreadsheet` - Excel spreadsheet to query
+* **source/spreadsheet** in the configuration file
+
+Other options:
 * `-d|--days` - specifies how many days before the item is due. Currently, defaults to 14 days.
 * `-p|--person` - used to target at a specific person
 * `-i|--interactive` - provides interactive mode where you can skip single users, or just view.
@@ -45,7 +52,7 @@ More details about each section below.
 This section identifes fields that are important for determinig which action items need a reminder, where to send the reminders, and how to correlate the actions and users. 
 
 Here are the fields:
-* **spreadsheet** (optional) - can be used to avoid needing to specify spreadsheet
+* **spreadsheet** - Excel spreadsheet to query. The `--spreadsheet` argument overrides this value.
 * **user_id** - Used to correlate users in the actions and users tabs. This field must be present in both tabs
 * **tab_users** - Used to identify the spreadsheet tab containing User fields
     * **email_addr** - Column that contains the "target" email address
