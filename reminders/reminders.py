@@ -408,7 +408,7 @@ class Reminders:
 
         spreadsheet = Path(spreadsheet_name)
         if not spreadsheet.is_file():
-            self.print(f"{spreadsheet} is not a file!")
+            self.print(f"{spreadsheet.as_posix()} is not a file!")
             return 1
 
         users = self.sheet_to_dict(str(spreadsheet), self.config.tab_user)
