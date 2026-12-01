@@ -63,24 +63,25 @@ class Reminders:
             description="Parse the specified Excel file looking for action items to remind."
         )
         parser.add_argument(
-            '-s',
-            '--spreadsheet',
-            dest="spreadsheet",
-            type=str,
-            help="Excel spreadsheet to query.",
-        )
-        parser.add_argument(
             '-c',
             '--config',
             dest='config',
             type=str,
+            required=True,
             help="Configuration file"
+        )
+        parser.add_argument(
+            '-s',
+            '--spreadsheet',
+            dest="spreadsheet",
+            type=str,
+            help="Excel spreadsheet to query. Overrides source/spreadsheet in the config file.",
         )
         parser.add_argument(
             "-p",
             "--person",
             type=str,
-            help="Specify person for whom to generate reminders",
+            help="Specify person for whom to generate reminders. Unspecified will look at everyone.",
         )
         parser.add_argument(
             "-d",
@@ -389,21 +390,25 @@ class Reminders:
         args = self.parse_args(*sysargs)
         days = args.days
 
-        if args.config:
-            config = Path(args.config)
-            if not config.is_file():
-                self.print(f"{args.config} is not a file")
-                return 4
-            self.config.parse_config(args.config)
+        config = Path(args.config)
+        if not config.is_file():
+            self.print(f"{args.config} is not a file")
+            return 4
+        self.config.parse_config(args.config)
 
         errors = self.config.check_config()
         if errors:
             self.print(f"Configuration errors:{NL}{NL.join(errors)}")
             return 5
 
-        spreadsheet = Path(args.spreadsheet or self.config.spreadsheet)
+        spreadsheet_name = args.spreadsheet or self.config.spreadsheet
+        if not spreadsheet_name:
+            self.print("Missing spreadsheet: pass --spreadsheet or set source/spreadsheet in the config file")
+            return 1
+
+        spreadsheet = Path(spreadsheet_name)
         if not spreadsheet.is_file():
-            self.print(f"{spreadsheet} is not a file!")
+            self.print(f"{spreadsheet.as_posix()} is not a file!")
             return 1
 
         users = self.sheet_to_dict(str(spreadsheet), self.config.tab_user)

@@ -1,8 +1,11 @@
 import runpy
 import unittest
 
+from contextlib import redirect_stderr
 from contextlib import redirect_stdout
 from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Dict
 from typing import List
 from typing import Tuple
@@ -240,15 +243,12 @@ class TestReminders(unittest.TestCase):
         )
         self.assertEqual(expected, output)
 
-    def test_reminders_run_no_config(self):
+    def test_reminders_run_empty_config(self):
         uut = Reminders()
-        uut.config.mail_password = 'abc123'  # avoid prompting
-
-        args = [
-            '-s',
-            'example/bedrock.xlsx',
-        ]
-        result, output = self.run_and_capture(uut, args)
+        with TemporaryDirectory() as directory:
+            config_path = Path(directory) / 'empty.ini'
+            config_path.write_text('')
+            result, output = self.run_and_capture(uut, ['-c', str(config_path)])
         self.assertEqual(5, result)
         expected = (
             'Configuration errors:\n'
@@ -266,6 +266,14 @@ class TestReminders(unittest.TestCase):
         )
         self.assertEqual(expected, output)
 
+    def test_reminders_run_no_config(self):
+        uut = Reminders()
+        stderr = StringIO()
+        with redirect_stderr(stderr), self.assertRaises(SystemExit) as caught:
+            uut.run(['-s', 'example/bedrock.xlsx'])
+        self.assertEqual(2, caught.exception.code)
+        self.assertIn('--config', stderr.getvalue())
+
     def test_reminders_run_no_spreadsheet(self):
         uut = Reminders()
         uut.config.mail_password = 'abc123'  # avoid prompting
@@ -278,17 +286,34 @@ class TestReminders(unittest.TestCase):
         self.assertEqual(1, result)
         self.assertEqual('bedrock.xlsx is not a file!\n', output)
 
-    def test_reminders_run_print(self):
+    def test_reminders_run_spreadsheet_unset(self):
+        uut = Reminders()
+        config = (
+            Path('example/config.ini').read_text().replace('spreadsheet = bedrock.xlsx\n', '')
+        )
+        with TemporaryDirectory() as directory:
+            config_path = Path(directory) / 'config.ini'
+            config_path.write_text(config)
+            result, output = self.run_and_capture(uut, ['-c', str(config_path)])
+        self.assertEqual(1, result)
+        self.assertEqual(
+            'Missing spreadsheet: pass --spreadsheet or set source/spreadsheet in the config file\n',
+            output,
+        )
+
+    def test_reminders_run_missing_spreadsheet(self):
         uut = Reminders()
         uut.config.mail_password = 'abc123'  # avoid prompting
 
         args = [
             '-c',
             'example/config.ini',
+            '-s',
+            'example/missing.xlsx',
         ]
         result, output = self.run_and_capture(uut, args)
         self.assertEqual(1, result)
-        self.assertEqual('bedrock.xlsx is not a file!\n', output)
+        self.assertEqual('example/missing.xlsx is not a file!\n', output)
 
     @patch('smtplib.SMTP.sendmail')
     @patch('smtplib.SMTP.login')
