@@ -7,7 +7,6 @@ import sys
 
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from enum import Enum
 from getpass import getpass
 from pandas import ExcelFile
 from pathlib import Path
@@ -22,29 +21,14 @@ from typing import Tuple
 from reminders.configuration import Configuration
 from reminders.exceptions import AmbiguousUser
 from reminders.exceptions import MissingUser
+from reminders.types import Format
+from reminders.types import What
 
 
 ROW_HEADER = '_row'
 
 FIELD_RE = re.compile(r'\{.*\}')
 NL = '\n\t'
-
-
-#####################
-# constants for program
-class Format(str, Enum):
-    HTML = 'html'
-    JSON = 'json'
-    CSV = 'csv'
-    TEXT = 'text'
-
-
-# what to do in interactive mode
-class What(str, Enum):
-    SKIP = 'skip'
-    EMAIL = 'email'
-    SHOW = 'show'
-    EXIT = 'exit'
 
 
 ###############################################################################
