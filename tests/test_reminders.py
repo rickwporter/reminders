@@ -21,7 +21,7 @@ from reminders import Reminders
 from reminders import ROW_HEADER
 from reminders import What
 from reminders.reminders import main
-from reminders.reminders import reminders
+from reminders.reminders import send_reminders
 
 
 def find_actions(correlated: List[Tuple], firstname: str) -> List[Dict]:
@@ -58,14 +58,14 @@ def run_and_capture(
 ) -> Tuple[int, str]:
     stdout = StringIO()
     with redirect_stdout(stdout):
-        result = uut.run(person, days, interactive)
+        result = uut.send(person, days, interactive)
     return result, stdout.getvalue().replace("\r\n", "\n")
 
 
 def reminders_and_capture(args: List[str]) -> Tuple[int, str]:
     stdout = StringIO()
     with redirect_stdout(stdout):
-        result = reminders(args)
+        result = send_reminders(args)
     return result, stdout.getvalue().replace("\r\n", "\n")
 
 
@@ -179,7 +179,6 @@ def test_reminders_correlate_example():
     actions[2].update({'User': 'Bam Bam'})
     with pytest.raises(MissingUser):
         uut.correlate(users, actions)
-
 
 def test_reminders_table():
     uut = Reminders()
@@ -295,7 +294,7 @@ def test_reminders_run_empty_config():
 def test_reminders_run_no_config():
     stderr = StringIO()
     with redirect_stderr(stderr), pytest.raises(SystemExit) as caught:
-        reminders(['-s', 'example/bedrock.xlsx'])
+        send_reminders(['-s', 'example/bedrock.xlsx'])
     assert caught.value.code == 2
     assert '--config' in stderr.getvalue()
 

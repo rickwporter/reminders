@@ -368,7 +368,7 @@ class Reminders:
 
         return errors
 
-    def run(self, person: Optional[str], days: int, interactive: bool) -> int:
+    def send(self, person: Optional[str], days: int, interactive: bool) -> int:
         """
         Collect reminder data from the configured spreadsheet and send it.
         """
@@ -419,7 +419,7 @@ class Reminders:
         return 0
 
 
-def reminders(*sysargs) -> int:
+def send_reminders(*sysargs) -> int:
     args = parse_args(*sysargs)
 
     config_path = Path(args.config)
@@ -447,12 +447,12 @@ def reminders(*sysargs) -> int:
         return 1
 
     reminders = Reminders(config)
-    result = reminders.run(args.person, args.days, args.interactive)
+    result = reminders.send(args.person, args.days, args.interactive)
     return result
 
 
 def main() -> None:
-    result = reminders(sys.argv[1:])
+    result = send_reminders(sys.argv[1:])
     sys.exit(result)
 
 
