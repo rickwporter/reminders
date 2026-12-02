@@ -31,6 +31,50 @@ FIELD_RE = re.compile(r'\{.*\}')
 NL = '\n\t'
 
 
+def parse_args(*args) -> argparse.Namespace:
+    """
+    Parses the provided arguments into a structure provided by argparse.
+    """
+    parser = argparse.ArgumentParser(
+        description="Parse the specified Excel file looking for action items to remind."
+    )
+    parser.add_argument(
+        '-c',
+        '--config',
+        dest='config',
+        type=str,
+        required=True,
+        help="Configuration file"
+    )
+    parser.add_argument(
+        '-s',
+        '--spreadsheet',
+        dest="spreadsheet",
+        type=str,
+        help="Excel spreadsheet to query. Overrides source/spreadsheet in the config file.",
+    )
+    parser.add_argument(
+        "-p",
+        "--person",
+        type=str,
+        help="Specify person for whom to generate reminders. Unspecified will look at everyone.",
+    )
+    parser.add_argument(
+        "-d",
+        "--days",
+        type=int,
+        default=14,
+        help="Number of days ahead of deadline to warn (default : %(default)s).",
+    )
+    parser.add_argument(
+        "-i",
+        "--interactive",
+        action="store_true",
+        help="Interactive mode allows viewing per user data before sending."
+    )
+    return parser.parse_args(*args)
+
+
 ###############################################################################
 # Function definitions
 #    These should not be modified
@@ -38,49 +82,6 @@ NL = '\n\t'
 class Reminders:
     def __init__(self):
         self.config = Configuration()
-
-    def parse_args(self, *args) -> argparse.Namespace:
-        """
-        Parses the provided arguments into a structure provided by argparse.
-        """
-        parser = argparse.ArgumentParser(
-            description="Parse the specified Excel file looking for action items to remind."
-        )
-        parser.add_argument(
-            '-c',
-            '--config',
-            dest='config',
-            type=str,
-            required=True,
-            help="Configuration file"
-        )
-        parser.add_argument(
-            '-s',
-            '--spreadsheet',
-            dest="spreadsheet",
-            type=str,
-            help="Excel spreadsheet to query. Overrides source/spreadsheet in the config file.",
-        )
-        parser.add_argument(
-            "-p",
-            "--person",
-            type=str,
-            help="Specify person for whom to generate reminders. Unspecified will look at everyone.",
-        )
-        parser.add_argument(
-            "-d",
-            "--days",
-            type=int,
-            default=14,
-            help="Number of days ahead of deadline to warn (default : %(default)s).",
-        )
-        parser.add_argument(
-            "-i",
-            "--interactive",
-            action="store_true",
-            help="Interactive mode allows viewing per user data before sending."
-        )
-        return parser.parse_args(*args)
 
     def print(self, *args, **kwargs) -> None:
         """
@@ -371,7 +372,7 @@ class Reminders:
         """
         This is the "main" function that parses args, collects data, and prints it.
         """
-        args = self.parse_args(*sysargs)
+        args = parse_args(*sysargs)
         days = args.days
 
         config = Path(args.config)
