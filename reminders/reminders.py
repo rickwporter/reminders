@@ -80,8 +80,8 @@ def parse_args(*args) -> argparse.Namespace:
 #    These should not be modified
 ###############################################################################
 class Reminders:
-    def __init__(self):
-        self.config = Configuration()
+    def __init__(self, config: Optional[Configuration] = None):
+        self.config = config if config is not None else Configuration()
 
     def print(self, *args, **kwargs) -> None:
         """
@@ -368,33 +368,11 @@ class Reminders:
 
         return errors
 
-    def run(self, *sysargs) -> int:
+    def run(self, person: Optional[str], days: int, interactive: bool) -> int:
         """
-        This is the "main" function that parses args, collects data, and prints it.
+        Collect reminder data from the configured spreadsheet and send it.
         """
-        args = parse_args(*sysargs)
-        days = args.days
-
-        config = Path(args.config)
-        if not config.is_file():
-            self.print(f"{args.config} is not a file")
-            return 4
-        self.config.parse_config(args.config)
-
-        errors = self.config.check_config()
-        if errors:
-            self.print(f"Configuration errors:{NL}{NL.join(errors)}")
-            return 5
-
-        spreadsheet_name = args.spreadsheet or self.config.spreadsheet
-        if not spreadsheet_name:
-            self.print("Missing spreadsheet: pass --spreadsheet or set source/spreadsheet in the config file")
-            return 1
-
-        spreadsheet = Path(spreadsheet_name)
-        if not spreadsheet.is_file():
-            self.print(f"{spreadsheet.as_posix()} is not a file!")
-            return 1
+        spreadsheet = Path(self.config.spreadsheet)
 
         users = self.sheet_to_dict(str(spreadsheet), self.config.tab_user)
         errors = self.validate_users(users)
@@ -421,29 +399,60 @@ class Reminders:
         user_actions = self.correlate(users, actions)
 
         # reduce the list to focus only on the specified people
-        if args.person:
-            user = self.find_user(users, args.person)
+        if person:
+            user = self.find_user(users, person)
             user_actions = [(u, a) for (u, a) in user_actions if u == user]
 
         # check after filtering
         if not user_actions:
-            filter_info = f" for {args.person}" if args.person else ""
+            filter_info = f" for {person}" if person else ""
             self.print(
                 f"No open user actions found in {str(spreadsheet)}"
                 f"{filter_info} in the next {days} days"
             )
             return 0
 
-        if not args.interactive:
+        if not interactive:
             self.send_all_emails(user_actions, days)
         else:
             self.interactive_send_email(user_actions, days)
         return 0
 
 
+def reminders(*sysargs) -> int:
+    args = parse_args(*sysargs)
+
+    config_path = Path(args.config)
+    if not config_path.is_file():
+        print(f"{args.config} is not a file")
+        return 4
+
+    config = Configuration()
+    config.parse_config(args.config)
+    if args.spreadsheet:
+        config.spreadsheet = args.spreadsheet
+
+    errors = config.check_config()
+    if errors:
+        print(f"Configuration errors:{NL}{NL.join(errors)}")
+        return 5
+
+    if not config.spreadsheet:
+        print("Missing spreadsheet: pass --spreadsheet or set source/spreadsheet in the config file")
+        return 1
+
+    spreadsheet = Path(config.spreadsheet)
+    if not spreadsheet.is_file():
+        print(f"{spreadsheet.as_posix()} is not a file!")
+        return 1
+
+    reminders = Reminders(config)
+    result = reminders.run(args.person, args.days, args.interactive)
+    return result
+
+
 def main() -> None:
-    reminders = Reminders()
-    result = reminders.run(sys.argv[1:])
+    result = reminders(sys.argv[1:])
     sys.exit(result)
 
 
