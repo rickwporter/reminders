@@ -38,3 +38,8 @@ select = ["E", "F", "W", "C90"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 25
+
+[tool.coverage.report]
+exclude_lines = [
+    'if __name__ == "__main__":',
+]

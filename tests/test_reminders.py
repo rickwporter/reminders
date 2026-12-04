@@ -1,5 +1,3 @@
-import runpy
-
 from contextlib import redirect_stderr
 from contextlib import redirect_stdout
 from datetime import datetime
@@ -8,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Dict
 from typing import List
+from typing import Optional
 from typing import Tuple
 from unittest.mock import MagicMock
 from unittest.mock import patch
@@ -15,12 +14,14 @@ from unittest.mock import patch
 import pytest
 
 from reminders import AmbiguousUser
+from reminders import Configuration
 from reminders import Format
 from reminders import MissingUser
 from reminders import Reminders
 from reminders import ROW_HEADER
 from reminders import What
 from reminders.reminders import main
+from reminders.reminders import send_reminders
 
 
 def find_actions(correlated: List[Tuple], firstname: str) -> List[Dict]:
@@ -35,10 +36,36 @@ def read_text(filename: str) -> str:
         return fp.read()
 
 
-def run_and_capture(uut: Reminders, args: List[str]) -> Tuple[int, str]:
+def load_reminders(
+    config_path: str,
+    spreadsheet: Optional[str] = None,
+    password: Optional[str] = None,
+) -> Reminders:
+    config = Configuration()
+    config.parse_config(config_path)
+    if spreadsheet is not None:
+        config.spreadsheet = spreadsheet
+    if password is not None:
+        config.mail_password = password
+    return Reminders(config)
+
+
+def run_and_capture(
+    uut: Reminders,
+    person: Optional[str],
+    days: int,
+    interactive: bool,
+) -> Tuple[int, str]:
     stdout = StringIO()
     with redirect_stdout(stdout):
-        result = uut.run(args)
+        result = uut.send(person, days, interactive)
+    return result, stdout.getvalue().replace("\r\n", "\n")
+
+
+def reminders_and_capture(args: List[str]) -> Tuple[int, str]:
+    stdout = StringIO()
+    with redirect_stdout(stdout):
+        result = send_reminders(args)
     return result, stdout.getvalue().replace("\r\n", "\n")
 
 
@@ -153,7 +180,6 @@ def test_reminders_correlate_example():
     with pytest.raises(MissingUser):
         uut.correlate(users, actions)
 
-
 def test_reminders_table():
     uut = Reminders()
     uut.config.parse_config('example/config.ini')  # table creation needs the fields initialized
@@ -224,17 +250,10 @@ def test_reminders_validate_actions():
 @patch('smtplib.SMTP.login')
 @patch('smtplib.SMTP.starttls')
 def test_reminders_run_example(mock_starttls, mock_login, mock_send):
-    uut = Reminders()
-    uut.config.mail_password = 'abc123'  # avoid prompting
+    # NOTE: must specify filename, since config.ini assumes it is in same directory as config.ini
+    uut = load_reminders('example/config.ini', 'example/bedrock.xlsx', 'abc123')
 
-    args = [
-        '-c',
-        'example/config.ini',
-        # NOTE: must specify filename, since config.ini assumes it is in same directory as config.ini
-        '-s',
-        'example/bedrock.xlsx',
-    ]
-    result, output = run_and_capture(uut, args)
+    result, output = run_and_capture(uut, None, 14, False)
     assert result == 0
     assert mock_starttls.call_count == 1
     assert mock_login.call_count == 1
@@ -250,11 +269,10 @@ def test_reminders_run_example(mock_starttls, mock_login, mock_send):
 
 
 def test_reminders_run_empty_config():
-    uut = Reminders()
     with TemporaryDirectory() as directory:
         config_path = Path(directory) / 'empty.ini'
         config_path.write_text('')
-        result, output = run_and_capture(uut, ['-c', str(config_path)])
+        result, output = reminders_and_capture(['-c', str(config_path)])
     assert result == 5
     expected = (
         'Configuration errors:\n'
@@ -274,36 +292,27 @@ def test_reminders_run_empty_config():
 
 
 def test_reminders_run_no_config():
-    uut = Reminders()
     stderr = StringIO()
     with redirect_stderr(stderr), pytest.raises(SystemExit) as caught:
-        uut.run(['-s', 'example/bedrock.xlsx'])
+        send_reminders(['-s', 'example/bedrock.xlsx'])
     assert caught.value.code == 2
     assert '--config' in stderr.getvalue()
 
 
 def test_reminders_run_no_spreadsheet():
-    uut = Reminders()
-    uut.config.mail_password = 'abc123'  # avoid prompting
-
-    args = [
-        '-c',
-        'example/config.ini',
-    ]
-    result, output = run_and_capture(uut, args)
+    result, output = reminders_and_capture(['-c', 'example/config.ini'])
     assert result == 1
     assert output == 'bedrock.xlsx is not a file!\n'
 
 
 def test_reminders_run_spreadsheet_unset():
-    uut = Reminders()
     config = (
         Path('example/config.ini').read_text().replace('spreadsheet = bedrock.xlsx\n', '')
     )
     with TemporaryDirectory() as directory:
         config_path = Path(directory) / 'config.ini'
         config_path.write_text(config)
-        result, output = run_and_capture(uut, ['-c', str(config_path)])
+        result, output = reminders_and_capture(['-c', str(config_path)])
     assert result == 1
     assert output == (
         'Missing spreadsheet: pass --spreadsheet or set source/spreadsheet in the config file\n'
@@ -311,16 +320,12 @@ def test_reminders_run_spreadsheet_unset():
 
 
 def test_reminders_run_missing_spreadsheet():
-    uut = Reminders()
-    uut.config.mail_password = 'abc123'  # avoid prompting
-
-    args = [
+    result, output = reminders_and_capture([
         '-c',
         'example/config.ini',
         '-s',
         'example/missing.xlsx',
-    ]
-    result, output = run_and_capture(uut, args)
+    ])
     assert result == 1
     assert output == 'example/missing.xlsx is not a file!\n'
 
@@ -329,21 +334,10 @@ def test_reminders_run_missing_spreadsheet():
 @patch('smtplib.SMTP.login')
 @patch('smtplib.SMTP.starttls')
 def test_reminders_run_person_filter(mock_starttls, mock_login, mock_send):
-    uut = Reminders()
-    uut.config.mail_password = 'abc123'  # avoid prompting
+    # NOTE: must specify filename, since config.ini assumes it is in same directory as config.ini
+    uut = load_reminders('example/config.ini', 'example/bedrock.xlsx', 'abc123')
 
-    args = [
-        '-c',
-        'example/config.ini',
-        # NOTE: must specify filename, since config.ini assumes it is in same directory as config.ini
-        '-s',
-        'example/bedrock.xlsx',
-        '-p',
-        'fred',
-        '-d',
-        '30',
-    ]
-    result, output = run_and_capture(uut, args)
+    result, output = run_and_capture(uut, 'fred', 30, False)
     assert result == 0
     assert mock_starttls.call_count == 1
     assert mock_login.call_count == 1
@@ -357,19 +351,15 @@ def test_reminders_run_person_filter(mock_starttls, mock_login, mock_send):
 
 
 def test_reminders_run_missing_person_filter():
-    uut = Reminders()
-    uut.config.mail_password = 'abc123'  # avoid prompting
-
-    args = [
+    # NOTE: must specify filename, since config.ini assumes it is in same directory as config.ini
+    result, output = reminders_and_capture([
         '-c',
         'example/config.ini',
-        # NOTE: must specify filename, since config.ini assumes it is in same directory as config.ini
         '-s',
         'example/bedrock.xlsx',
         '-p',
         'Pebbles',
-    ]
-    result, output = run_and_capture(uut, args)
+    ])
     assert result == 0
     # NOTE: file name changes for Windows, so test snippets
     assert output.startswith("No open user actions found in")
@@ -377,43 +367,34 @@ def test_reminders_run_missing_person_filter():
 
 
 def test_reminders_run_missing_config():
-    uut = Reminders()
-
-    args = [
+    result, output = reminders_and_capture([
         '-c',
         'resources/missing_config.ini',
         '-s',
         'example/bedrock.xlsx',
-    ]
-    result, output = run_and_capture(uut, args)
+    ])
     assert result == 4
     assert output == 'resources/missing_config.ini is not a file\n'
 
 
 def test_reminders_run_missing_bad_users():
-    uut = Reminders()
-
-    args = [
+    result, output = reminders_and_capture([
         '-c',
         'resources/bad_users.ini',
         '-s',
         'example/bedrock.xlsx',
-    ]
-    result, output = run_and_capture(uut, args)
+    ])
     assert result == 2
     assert output.startswith('Invalid users:')
 
 
 def test_reminders_run_missing_bad_actions():
-    uut = Reminders()
-
-    args = [
+    result, output = reminders_and_capture([
         '-c',
         'resources/bad_actions.ini',
         '-s',
         'example/bedrock.xlsx',
-    ]
-    result, output = run_and_capture(uut, args)
+    ])
     assert result == 3
     assert output.startswith('Invalid actions:')
 
@@ -555,17 +536,9 @@ def test_reminders_interactive_exit(mock_prompt, mock_server, mock_send):
 @patch('reminders.reminders.SMTP')
 @patch('builtins.input', side_effect=['email', 'skip', 'exit'])
 def test_reminders_run_interactive(mock_input, mock_smtp):
-    uut = Reminders()
-    uut.config.mail_password = 'abc123'
+    uut = load_reminders('example/config.ini', 'example/bedrock.xlsx', 'abc123')
 
-    args = [
-        '-i',
-        '-c',
-        'example/config.ini',
-        '-s',
-        'example/bedrock.xlsx',
-    ]
-    result, output = run_and_capture(uut, args)
+    result, output = run_and_capture(uut, None, 14, True)
     assert result == 0
     assert mock_input.call_count == 3
     instance = mock_smtp.return_value
@@ -576,16 +549,31 @@ def test_reminders_run_interactive(mock_input, mock_smtp):
     assert "Barney Rubble's action?" in output
 
 
-@patch('reminders.reminders.sys.exit')
-@patch('reminders.reminders.Reminders.run', return_value=0)
-def test_reminders_main(mock_run, mock_exit):
-    with patch('reminders.reminders.sys.argv', ['reminders', '-s', 'example/bedrock.xlsx', '-d', '7']):
+def test_main_success():
+    stdout = StringIO()
+    argv = [
+        'reminders',
+        '-c',
+        'example/config.ini',
+        '-s',
+        'example/bedrock.xlsx',
+        '-p',
+        'Pebbles',
+    ]
+    with (
+        patch('reminders.reminders.sys.argv', argv),
+        redirect_stdout(stdout),
+        pytest.raises(SystemExit) as caught,
+    ):
         main()
-    mock_run.assert_called_once_with(['-s', 'example/bedrock.xlsx', '-d', '7'])
-    mock_exit.assert_called_once_with(0)
+    assert caught.value.code == 0
+    output = stdout.getvalue().replace("\r\n", "\n")
+    assert output.startswith("No open user actions found in")
+    assert "bedrock.xlsx for Pebbles in the next 14 days" in output
 
 
-def test_reminders_module_main():
+def test_main_failure():
+    stdout = StringIO()
     argv = [
         'reminders',
         '-c',
@@ -593,6 +581,11 @@ def test_reminders_module_main():
         '-s',
         'example/bedrock.xlsx',
     ]
-    with patch('sys.argv', argv), patch('sys.exit') as mock_exit, redirect_stdout(StringIO()):
-        runpy.run_path('reminders/reminders.py', run_name='__main__')
-    mock_exit.assert_called_once_with(4)
+    with (
+        patch('reminders.reminders.sys.argv', argv),
+        redirect_stdout(stdout),
+        pytest.raises(SystemExit) as caught,
+    ):
+        main()
+    assert caught.value.code == 4
+    assert stdout.getvalue().replace("\r\n", "\n") == 'resources/missing_config.ini is not a file\n'
