@@ -378,7 +378,7 @@ class Reminders:
 
 
 @app.command("send", help="Send action items that coming due.")
-def send(
+def send_reminders(
     config: Annotated[str, typer.Option("-c", "--config", help="Configuration file")],
     spreadsheet: Annotated[
         Optional[str],
