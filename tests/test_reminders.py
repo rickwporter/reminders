@@ -1,4 +1,3 @@
-from contextlib import redirect_stderr
 from contextlib import redirect_stdout
 from datetime import datetime
 from io import StringIO
@@ -12,6 +11,7 @@ from unittest.mock import MagicMock
 from unittest.mock import patch
 
 import pytest
+from typer.testing import CliRunner
 
 from reminders import AmbiguousUser
 from reminders import Configuration
@@ -20,8 +20,10 @@ from reminders import MissingUser
 from reminders import Reminders
 from reminders import ROW_HEADER
 from reminders import What
-from reminders.reminders import main
-from reminders.reminders import send_reminders
+from reminders.reminders import app
+
+
+runner = CliRunner()
 
 
 def find_actions(correlated: List[Tuple], firstname: str) -> List[Dict]:
@@ -63,10 +65,10 @@ def run_and_capture(
 
 
 def reminders_and_capture(args: List[str]) -> Tuple[int, str]:
-    stdout = StringIO()
-    with redirect_stdout(stdout):
-        result = send_reminders(args)
-    return result, stdout.getvalue().replace("\r\n", "\n")
+    result = runner.invoke(app, args)
+    if result.exception is not None and not isinstance(result.exception, SystemExit):
+        raise result.exception
+    return result.exit_code, result.stdout
 
 
 def test_reminders_sheet_to_dict_errors():
@@ -292,11 +294,9 @@ def test_reminders_run_empty_config():
 
 
 def test_reminders_run_no_config():
-    stderr = StringIO()
-    with redirect_stderr(stderr), pytest.raises(SystemExit) as caught:
-        send_reminders(['-s', 'example/bedrock.xlsx'])
-    assert caught.value.code == 2
-    assert '--config' in stderr.getvalue()
+    result = runner.invoke(app, ['-s', 'example/bedrock.xlsx'])
+    assert result.exit_code == 2
+    assert '--config' in result.stderr
 
 
 def test_reminders_run_no_spreadsheet():
@@ -561,11 +561,11 @@ def test_main_success():
         'Pebbles',
     ]
     with (
-        patch('reminders.reminders.sys.argv', argv),
+        patch('sys.argv', argv),
         redirect_stdout(stdout),
         pytest.raises(SystemExit) as caught,
     ):
-        main()
+        app()
     assert caught.value.code == 0
     output = stdout.getvalue().replace("\r\n", "\n")
     assert output.startswith("No open user actions found in")
@@ -582,10 +582,17 @@ def test_main_failure():
         'example/bedrock.xlsx',
     ]
     with (
-        patch('reminders.reminders.sys.argv', argv),
+        patch('sys.argv', argv),
         redirect_stdout(stdout),
         pytest.raises(SystemExit) as caught,
     ):
-        main()
+        app()
     assert caught.value.code == 4
     assert stdout.getvalue().replace("\r\n", "\n") == 'resources/missing_config.ini is not a file\n'
+
+
+def test_cli_help():
+    result = runner.invoke(app, ['--help'])
+    assert result.exit_code == 0
+    for flag in ('--config', '--spreadsheet', '--person', '--days', '--interactive', '-i'):
+        assert flag in result.stdout
