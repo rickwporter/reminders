@@ -100,7 +100,7 @@ class Reminders:
 
     def print(self, *args, **kwargs) -> None:
         """
-        This is used for easier mocking/capture in unittests
+        This is used for easier mocking/capture in tests
         """
         print(*args, **kwargs)
 

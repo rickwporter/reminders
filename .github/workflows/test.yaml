@@ -36,7 +36,7 @@ jobs:
       - name: Install the project dependencies
         run: uv sync --frozen
       - name: Test
-        run: uv run coverage run --branch --source=reminders -m unittest discover -s tests -v
+        run: uv run coverage run --branch --source=reminders -m pytest -v
         env:
           COVERAGE_FILE: coverage/.coverage.${{ runner.os }}-py${{ matrix.python-version }}
           CONTEXT: ${{ runner.os }}-py${{ matrix.python-version }}
