@@ -12,7 +12,7 @@ This project uses [uv](https://docs.astral.sh/uv/) for Python and dependencies. 
 uv sync
 ```
 
-That creates `.venv` and installs the runtime packages plus the dev tools used by the Makefile (`coverage`, `ruff`). Run the program through that environment:
+That creates `.venv` and installs the runtime packages plus the dev tools used by the Makefile (`coverage`, `pytest`, `ruff`). Run the program through that environment:
 
 ```sh
 uv run reminders --help

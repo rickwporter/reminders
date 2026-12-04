@@ -27,11 +27,11 @@ lint: ## Check code formatting
 
 ###########
 ##@ Test
-test: ## Runs the unit tests
-	$(UV_RUN) python -m unittest discover -s tests -vv --locals
+test: ## Runs the tests
+	$(UV_RUN) pytest -vv --showlocals
 
-coverage: ## Runs unit tests and measures coverage
-	$(UV_RUN) coverage run --branch --source=reminders -m unittest discover -s tests -v
+coverage: ## Runs tests and measures coverage
+	$(UV_RUN) coverage run --branch --source=reminders -m pytest -v
 	$(UV_RUN) coverage report -m
 	$(UV_RUN) coverage html
 
