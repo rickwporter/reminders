@@ -1,3 +1,4 @@
+import os
 from contextlib import redirect_stdout
 from datetime import datetime
 from io import StringIO
@@ -23,7 +24,16 @@ from reminders import What
 from reminders.reminders import app
 
 
-runner = CliRunner()
+MAX_WIDTH = 1000
+
+
+@pytest.fixture
+def terminal_width_env():
+    env = {
+        "TERMINAL_WIDTH": str(MAX_WIDTH),
+    }
+    with patch.dict(os.environ, env, clear=True):
+         yield
 
 
 def find_actions(correlated: List[Tuple], firstname: str) -> List[Dict]:
@@ -64,8 +74,9 @@ def run_and_capture(
     return result, stdout.getvalue().replace("\r\n", "\n")
 
 
+@pytest.mark.usefixtures("terminal_width_env")
 def reminders_and_capture(args: List[str]) -> Tuple[int, str]:
-    result = runner.invoke(app, args)
+    result = CliRunner().invoke(app, args)
     if result.exception is not None and not isinstance(result.exception, SystemExit):
         raise result.exception
     return result.exit_code, result.stdout
@@ -293,8 +304,9 @@ def test_reminders_run_empty_config():
     assert output == expected
 
 
+@pytest.mark.usefixtures("terminal_width_env")
 def test_reminders_run_no_config():
-    result = runner.invoke(app, ['-s', 'example/bedrock.xlsx'])
+    result = CliRunner().invoke(app, ['-s', 'example/bedrock.xlsx'])
     assert result.exit_code == 2
     assert '--config' in result.stderr
 
@@ -591,8 +603,9 @@ def test_main_failure():
     assert stdout.getvalue().replace("\r\n", "\n") == 'resources/missing_config.ini is not a file\n'
 
 
+@pytest.mark.usefixtures("terminal_width_env")
 def test_cli_help():
-    result = runner.invoke(app, ['--help'])
+    result = CliRunner().invoke(app, ['--help'])
     assert result.exit_code == 0
     for flag in ('--config', '--spreadsheet', '--person', '--days', '--interactive', '-i'):
         assert flag in result.stdout
