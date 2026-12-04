@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-import argparse
 import datetime
 import prettytable
 import re
-import sys
+import typer
 
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -11,6 +10,7 @@ from getpass import getpass
 from pandas import ExcelFile
 from pathlib import Path
 from smtplib import SMTP
+from typing import Annotated
 from typing import Any
 from typing import Dict
 from typing import List
@@ -30,49 +30,7 @@ ROW_HEADER = '_row'
 FIELD_RE = re.compile(r'\{.*\}')
 NL = '\n\t'
 
-
-def parse_args(*args) -> argparse.Namespace:
-    """
-    Parses the provided arguments into a structure provided by argparse.
-    """
-    parser = argparse.ArgumentParser(
-        description="Parse the specified Excel file looking for action items to remind."
-    )
-    parser.add_argument(
-        '-c',
-        '--config',
-        dest='config',
-        type=str,
-        required=True,
-        help="Configuration file"
-    )
-    parser.add_argument(
-        '-s',
-        '--spreadsheet',
-        dest="spreadsheet",
-        type=str,
-        help="Excel spreadsheet to query. Overrides source/spreadsheet in the config file.",
-    )
-    parser.add_argument(
-        "-p",
-        "--person",
-        type=str,
-        help="Specify person for whom to generate reminders. Unspecified will look at everyone.",
-    )
-    parser.add_argument(
-        "-d",
-        "--days",
-        type=int,
-        default=14,
-        help="Number of days ahead of deadline to warn (default : %(default)s).",
-    )
-    parser.add_argument(
-        "-i",
-        "--interactive",
-        action="store_true",
-        help="Interactive mode allows viewing per user data before sending."
-    )
-    return parser.parse_args(*args)
+app = typer.Typer(no_args_is_help=True, help="Manage action items in a spreadsheet.")
 
 
 ###############################################################################
@@ -419,42 +377,67 @@ class Reminders:
         return 0
 
 
-def send_reminders(*sysargs) -> int:
-    args = parse_args(*sysargs)
+@app.command("send", help="Send action items that coming due.")
+def send_reminders(
+    config: Annotated[str, typer.Option("-c", "--config", help="Configuration file")],
+    spreadsheet: Annotated[
+        Optional[str],
+        typer.Option(
+            "-s",
+            "--spreadsheet",
+            help="Excel spreadsheet to query. Overrides source/spreadsheet in the config file.",
+            show_default=False,
+        ),
+    ] = None,
+    person: Annotated[
+        Optional[str],
+        typer.Option(
+            "-p",
+            "--person",
+            help="Specify person for whom to generate reminders. Unspecified will look at everyone.",
+            show_default=False,
+        ),
+    ] = None,
+    days: Annotated[
+        int,
+        typer.Option("-d", "--days", help="Number of days ahead of deadline to warn."),
+    ] = 14,
+    interactive: Annotated[
+        bool,
+        typer.Option(
+            "-i",
+            "--interactive",
+            help="Interactive mode allows viewing per user data before sending.",
+            show_default=False,
+        ),
+    ] = False,
+) -> None:
+    """Parse the specified Excel file looking for action items to remind."""
+    if not Path(config).is_file():
+        print(f"{config} is not a file")
+        raise typer.Exit(4)
 
-    config_path = Path(args.config)
-    if not config_path.is_file():
-        print(f"{args.config} is not a file")
-        return 4
+    loaded = Configuration()
+    loaded.parse_config(config)
+    if spreadsheet:
+        loaded.spreadsheet = spreadsheet
 
-    config = Configuration()
-    config.parse_config(args.config)
-    if args.spreadsheet:
-        config.spreadsheet = args.spreadsheet
-
-    errors = config.check_config()
+    errors = loaded.check_config()
     if errors:
         print(f"Configuration errors:{NL}{NL.join(errors)}")
-        return 5
+        raise typer.Exit(5)
 
-    if not config.spreadsheet:
+    if not loaded.spreadsheet:
         print("Missing spreadsheet: pass --spreadsheet or set source/spreadsheet in the config file")
-        return 1
+        raise typer.Exit(1)
 
-    spreadsheet = Path(config.spreadsheet)
-    if not spreadsheet.is_file():
-        print(f"{spreadsheet.as_posix()} is not a file!")
-        return 1
+    spreadsheet_path = Path(loaded.spreadsheet)
+    if not spreadsheet_path.is_file():
+        print(f"{spreadsheet_path.as_posix()} is not a file!")
+        raise typer.Exit(1)
 
-    reminders = Reminders(config)
-    result = reminders.send(args.person, args.days, args.interactive)
-    return result
-
-
-def main() -> None:
-    result = send_reminders(sys.argv[1:])
-    sys.exit(result)
+    raise typer.Exit(Reminders(loaded).send(person, days, interactive))
 
 
 if __name__ == "__main__":
-    main()
+    app()
