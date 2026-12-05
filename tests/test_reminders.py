@@ -308,7 +308,7 @@ def test_reminders_run_empty_config():
 def test_reminders_run_no_config():
     result = CliRunner().invoke(app, ['-s', 'example/bedrock.xlsx'])
     assert result.exit_code == 2
-    assert "Missing argument 'config'" in result.stderr
+    assert "Missing argument 'CONFIG-FILE'" in result.stderr
 
 
 def test_reminders_run_no_spreadsheet():
@@ -600,6 +600,6 @@ def test_main_failure():
 def test_cli_help():
     result = CliRunner().invoke(app, ['--help'])
     assert result.exit_code == 0
-    assert '{config}' in result.stdout
+    assert "CONFIG-FILE      <str>  Configuration file [required]" in result.stdout
     for flag in ('--spreadsheet', '--person', '--days', '--interactive', '-i'):
         assert flag in result.stdout

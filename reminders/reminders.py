@@ -380,7 +380,7 @@ class Reminders:
 
 @app.command("send", help="Send action items that coming due.")
 def send_reminders(
-    config: Annotated[str, typer.Argument(help="Configuration file")],
+    config: Annotated[str, typer.Argument(metavar="CONFIG-FILE", help="Configuration file")],
     spreadsheet: Annotated[
         Optional[str],
         typer.Option(
