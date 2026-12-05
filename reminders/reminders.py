@@ -234,14 +234,15 @@ class Reminders:
         """
         self.print(f"{user.get(self.config.hdr_user)}: {len(actions)}")
         what = None
+        values = [v.value for v in What if v not in What.EXIT]
         while what not in (What.SKIP, What.EMAIL, What.EXIT):
             self.print(f"What should be done with {user.get(self.config.hdr_user)}'s action?")
             if not what:
-                self.print(f"  {What.SKIP} - skip sending email to this user")
-                self.print(f"  {What.EMAIL} - send email to {user.get(self.config.hdr_email)}")
-                self.print(f"  {What.SHOW} - show the actions (another choice allowed)")
-                self.print(f"  {What.EXIT} - do NOT send anymore emails to anyone")
-            what = input(f"Choose {What.SKIP}, {What.EMAIL}, {What.SHOW}, or {What.EXIT}: ").lower()
+                self.print(f"  {What.SKIP.value} - skip sending email to this user")
+                self.print(f"  {What.EMAIL.value} - send email to {user.get(self.config.hdr_email)}")
+                self.print(f"  {What.SHOW.value} - show the actions (another choice allowed)")
+                self.print(f"  {What.EXIT.value} - do NOT send anymore emails to anyone")
+            what = input(f"Choose {', '.join(values)}, or {What.EXIT.value}: ").lower()
             if what == What.SHOW:
                 self.print(f"{self._create_table(actions, Format.TEXT)}")
         return what
@@ -379,7 +380,7 @@ class Reminders:
 
 @app.command("send", help="Send action items that coming due.")
 def send_reminders(
-    config: Annotated[str, typer.Option("-c", "--config", help="Configuration file")],
+    config: Annotated[str, typer.Argument(help="Configuration file")],
     spreadsheet: Annotated[
         Optional[str],
         typer.Option(

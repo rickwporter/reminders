@@ -285,7 +285,7 @@ def test_reminders_run_empty_config():
     with TemporaryDirectory() as directory:
         config_path = Path(directory) / 'empty.ini'
         config_path.write_text('')
-        result, output = reminders_and_capture(['-c', str(config_path)])
+        result, output = reminders_and_capture([str(config_path)])
     assert result == 5
     expected = (
         'Configuration errors:\n'
@@ -308,11 +308,11 @@ def test_reminders_run_empty_config():
 def test_reminders_run_no_config():
     result = CliRunner().invoke(app, ['-s', 'example/bedrock.xlsx'])
     assert result.exit_code == 2
-    assert '--config' in result.stderr
+    assert "Missing argument 'config'" in result.stderr
 
 
 def test_reminders_run_no_spreadsheet():
-    result, output = reminders_and_capture(['-c', 'example/config.ini'])
+    result, output = reminders_and_capture(['example/config.ini'])
     assert result == 1
     assert output == 'bedrock.xlsx is not a file!\n'
 
@@ -324,7 +324,7 @@ def test_reminders_run_spreadsheet_unset():
     with TemporaryDirectory() as directory:
         config_path = Path(directory) / 'config.ini'
         config_path.write_text(config)
-        result, output = reminders_and_capture(['-c', str(config_path)])
+        result, output = reminders_and_capture([str(config_path)])
     assert result == 1
     assert output == (
         'Missing spreadsheet: pass --spreadsheet or set source/spreadsheet in the config file\n'
@@ -333,7 +333,6 @@ def test_reminders_run_spreadsheet_unset():
 
 def test_reminders_run_missing_spreadsheet():
     result, output = reminders_and_capture([
-        '-c',
         'example/config.ini',
         '-s',
         'example/missing.xlsx',
@@ -365,7 +364,6 @@ def test_reminders_run_person_filter(mock_starttls, mock_login, mock_send):
 def test_reminders_run_missing_person_filter():
     # NOTE: must specify filename, since config.ini assumes it is in same directory as config.ini
     result, output = reminders_and_capture([
-        '-c',
         'example/config.ini',
         '-s',
         'example/bedrock.xlsx',
@@ -380,7 +378,6 @@ def test_reminders_run_missing_person_filter():
 
 def test_reminders_run_missing_config():
     result, output = reminders_and_capture([
-        '-c',
         'resources/missing_config.ini',
         '-s',
         'example/bedrock.xlsx',
@@ -391,7 +388,6 @@ def test_reminders_run_missing_config():
 
 def test_reminders_run_missing_bad_users():
     result, output = reminders_and_capture([
-        '-c',
         'resources/bad_users.ini',
         '-s',
         'example/bedrock.xlsx',
@@ -402,7 +398,6 @@ def test_reminders_run_missing_bad_users():
 
 def test_reminders_run_missing_bad_actions():
     result, output = reminders_and_capture([
-        '-c',
         'resources/bad_actions.ini',
         '-s',
         'example/bedrock.xlsx',
@@ -484,13 +479,13 @@ def test_reminders_prompt_for_what():
         redirect_stdout(stdout),
     ):
         what = uut.prompt_for_what(user, actions[:1])
-    assert what == What.EMAIL
+    assert what == What.EMAIL.value
     assert mock_input.call_count == 3
     output = stdout.getvalue()
     name = user.get(uut.config.hdr_user)
     assert f"{name}: 1" in output
-    assert output.count(f"  {What.SKIP} - skip sending email to this user") == 1
-    assert f"  {What.EMAIL} - send email to {user.get(uut.config.hdr_email)}" in output
+    assert output.count("  skip - skip sending email to this user") == 1
+    assert f"  email - send email to {user.get(uut.config.hdr_email)}" in output
     assert 'SG1' in output
 
 
@@ -565,7 +560,6 @@ def test_main_success():
     stdout = StringIO()
     argv = [
         'reminders',
-        '-c',
         'example/config.ini',
         '-s',
         'example/bedrock.xlsx',
@@ -588,7 +582,6 @@ def test_main_failure():
     stdout = StringIO()
     argv = [
         'reminders',
-        '-c',
         'resources/missing_config.ini',
         '-s',
         'example/bedrock.xlsx',
@@ -607,5 +600,6 @@ def test_main_failure():
 def test_cli_help():
     result = CliRunner().invoke(app, ['--help'])
     assert result.exit_code == 0
-    for flag in ('--config', '--spreadsheet', '--person', '--days', '--interactive', '-i'):
+    assert '{config}' in result.stdout
+    for flag in ('--spreadsheet', '--person', '--days', '--interactive', '-i'):
         assert flag in result.stdout
