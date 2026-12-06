@@ -22,10 +22,7 @@ uv run reminders --help
 
 ## Usage
 
-This program includes many fields to generate emails. A configuration file is required. It supplies the email and message settings — too many to pass as CLI options. The spreadsheet can be passed as an argument or set in the configuration file.
-
-Required options:
-* `-c|--config` - configuration file
+This program includes many fields to generate emails. The configuration file is a required argument. It supplies the email and message settings — too many to pass as CLI options. The spreadsheet can be passed with `--spreadsheet` or set in the configuration file.
 
 The spreadsheet is taken from the first of these that is set:
 * `-s|--spreadsheet` - Excel spreadsheet to query
@@ -94,7 +91,8 @@ There is a short example in `example/`. The example allows you to see how this c
 
 Here's an example run:
 ```sh
-~/reminders/example> ../reminders.py -c config.ini -i
+~/reminders/example> uv run reminders config.ini -i
+example % uv run reminders config.ini -i
 Barney Rubble: 2
 What should be done with Barney Rubble's action?
   skip - skip sending email to this user
@@ -116,27 +114,19 @@ What should be done with Betty Rubble's action?
   email - send email to betty.rubble@hotmail.com
   show - show the actions (another choice allowed)
   exit - do NOT send anymore emails to anyone
-Choose skip, email, show, or exit: skip
-Fred Flintstone: 1
-What should be done with Fred Flintstone's action?
-  skip - skip sending email to this user
-  email - send email to fred@slaterockandgravel.com
-  show - show the actions (another choice allowed)
-  exit - do NOT send anymore emails to anyone
 Choose skip, email, show, or exit: show
-+-----+------------------+--------------+------------+-------------------------------------------------------+
-|  ID | Action           |     User     |  Due Date  | Notes                                                 |
-+-----+------------------+--------------+------------+-------------------------------------------------------+
-| SG2 | Show up to work  | Fred/ Barney | 1980-03-17 | Need to do this every day, so date is far in the past |
-+-----+------------------+--------------+------------+-------------------------------------------------------+
-What should be done with Fred Flintstone's action?
++---------+-------------+--------------+------------+--------------------------------+
+|    ID   | Action      |     User     |  Due Date  | Notes                          |
++---------+-------------+--------------+------------+--------------------------------+
+| Rubble1 | Get married | Barney/Betty | 1963-06-20 | Left open from a long time ago |
++---------+-------------+--------------+------------+--------------------------------+
+What should be done with Betty Rubble's action?
 Choose skip, email, show, or exit: exit
 No more users
-~/reminders/example> 
+example %
 ```
 
 ## TODO
-* Write tests
 * Create a Docker container
 
 ## Contributing
