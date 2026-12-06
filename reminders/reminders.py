@@ -30,12 +30,41 @@ ROW_HEADER = '_row'
 FIELD_RE = re.compile(r'\{.*\}')
 NL = '\n\t'
 
+###############################################################################
+# Typer definitions
+###############################################################################
 app = typer.Typer(no_args_is_help=True, help="Manage action items in a spreadsheet.")
+
+ConfigFileArgument = Annotated[
+    str,
+    typer.Argument(metavar="CONFIG-FILE", help="Configuration file"),
+]
+SpreadsheetOption = Annotated[
+    Optional[str],
+    typer.Option(
+        "-s",
+        "--spreadsheet",
+        help="Excel spreadsheet to query. Overrides source/spreadsheet in the config file.",
+        show_default=False,
+    ),
+]
+PersonOption = Annotated[
+    Optional[str],
+    typer.Option(
+        "-p",
+        "--person",
+        help="Specify person for whom to generate reminders. Unspecified will look at everyone.",
+        show_default=False,
+    ),
+]
+DaysOption = Annotated[
+    int,
+    typer.Option("-d", "--days", help="Number of days ahead of deadline to warn."),
+]
 
 
 ###############################################################################
-# Function definitions
-#    These should not be modified
+# Class definition
 ###############################################################################
 class Reminders:
     def __init__(self, config: Optional[Configuration] = None):
@@ -328,31 +357,15 @@ class Reminders:
         return errors
 
 
+###############################################################################
+# CLI function definitions
+###############################################################################
 @app.command("send", help="Send action items that coming due.")
 def send_reminders(
-    config: Annotated[str, typer.Argument(metavar="CONFIG-FILE", help="Configuration file")],
-    spreadsheet: Annotated[
-        Optional[str],
-        typer.Option(
-            "-s",
-            "--spreadsheet",
-            help="Excel spreadsheet to query. Overrides source/spreadsheet in the config file.",
-            show_default=False,
-        ),
-    ] = None,
-    person: Annotated[
-        Optional[str],
-        typer.Option(
-            "-p",
-            "--person",
-            help="Specify person for whom to generate reminders. Unspecified will look at everyone.",
-            show_default=False,
-        ),
-    ] = None,
-    days: Annotated[
-        int,
-        typer.Option("-d", "--days", help="Number of days ahead of deadline to warn."),
-    ] = 14,
+    config: ConfigFileArgument,
+    spreadsheet: SpreadsheetOption = None,
+    person: PersonOption = None,
+    days: DaysOption = 14,
     interactive: Annotated[
         bool,
         typer.Option(
