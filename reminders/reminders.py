@@ -327,56 +327,6 @@ class Reminders:
 
         return errors
 
-    def send(self, person: Optional[str], days: int, interactive: bool) -> int:
-        """
-        Collect reminder data from the configured spreadsheet and send it.
-        """
-        spreadsheet = Path(self.config.spreadsheet)
-
-        users = self.sheet_to_dict(str(spreadsheet), self.config.tab_user)
-        errors = self.validate_users(users)
-        if errors:
-            self.print(f"Invalid users: {NL}{NL.join(errors)}")
-            return 2
-
-        actions = self.sheet_to_dict(str(spreadsheet), self.config.tab_action)
-        errors = self.validate_actions(actions)
-        if errors:
-            self.print(f"Invalid actions: {NL}{NL.join(errors)}")
-            return 3
-
-        # start by filtering out non-Open items... may contain users no longer in the system
-        actions = [_ for _ in actions if _.get(self.config.hdr_status) == 'Open']
-
-        # remove actions not due, before correlating with by users
-        before = datetime.datetime.now() + datetime.timedelta(days=days)
-        actions = [_ for _ in actions if _.get(self.config.hdr_due) < before]
-
-        # sort by time here, so it is displayed in order
-        actions = sorted(actions, key=lambda i: self._get_time(i[self.config.hdr_due]))
-
-        user_actions = self.correlate(users, actions)
-
-        # reduce the list to focus only on the specified people
-        if person:
-            user = self.find_user(users, person)
-            user_actions = [(u, a) for (u, a) in user_actions if u == user]
-
-        # check after filtering
-        if not user_actions:
-            filter_info = f" for {person}" if person else ""
-            self.print(
-                f"No open user actions found in {str(spreadsheet)}"
-                f"{filter_info} in the next {days} days"
-            )
-            return 0
-
-        if not interactive:
-            self.send_all_emails(user_actions, days)
-        else:
-            self.interactive_send_email(user_actions, days)
-        return 0
-
 
 @app.command("send", help="Send action items that coming due.")
 def send_reminders(
@@ -437,7 +387,51 @@ def send_reminders(
         print(f"{spreadsheet_path.as_posix()} is not a file!")
         raise typer.Exit(1)
 
-    raise typer.Exit(Reminders(loaded).send(person, days, interactive))
+    reminders = Reminders(loaded)
+
+    users = reminders.sheet_to_dict(str(spreadsheet_path), reminders.config.tab_user)
+    errors = reminders.validate_users(users)
+    if errors:
+        print(f"Invalid users: {NL}{NL.join(errors)}")
+        raise typer.Exit(2)
+
+    actions = reminders.sheet_to_dict(str(spreadsheet_path), reminders.config.tab_action)
+    errors = reminders.validate_actions(actions)
+    if errors:
+        print(f"Invalid actions: {NL}{NL.join(errors)}")
+        raise typer.Exit(3)
+
+    # start by filtering out non-Open items... may contain users no longer in the system
+    actions = [_ for _ in actions if _.get(reminders.config.hdr_status) == 'Open']
+
+    # remove actions not due, before correlating with by users
+    before = datetime.datetime.now() + datetime.timedelta(days=days)
+    actions = [_ for _ in actions if _.get(reminders.config.hdr_due) < before]
+
+    # sort by time here, so it is displayed in order
+    actions = sorted(actions, key=lambda i: reminders._get_time(i[reminders.config.hdr_due]))
+
+    user_actions = reminders.correlate(users, actions)
+
+    # reduce the list to focus only on the specified people
+    if person:
+        user = reminders.find_user(users, person)
+        user_actions = [(u, a) for (u, a) in user_actions if u == user]
+
+    # check after filtering
+    if not user_actions:
+        filter_info = f" for {person}" if person else ""
+        print(
+            f"No open user actions found in {str(spreadsheet_path)}"
+            f"{filter_info} in the next {days} days"
+        )
+        raise typer.Exit(0)
+
+    if not interactive:
+        reminders.send_all_emails(user_actions, days)
+    else:
+        reminders.interactive_send_email(user_actions, days)
+    raise typer.Exit(0)
 
 
 if __name__ == "__main__":

@@ -6,7 +6,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Dict
 from typing import List
-from typing import Optional
 from typing import Tuple
 from unittest.mock import MagicMock
 from unittest.mock import patch
@@ -15,7 +14,6 @@ import pytest
 from typer.testing import CliRunner
 
 from reminders import AmbiguousUser
-from reminders import Configuration
 from reminders import Format
 from reminders import MissingUser
 from reminders import Reminders
@@ -48,30 +46,14 @@ def read_text(filename: str) -> str:
         return fp.read()
 
 
-def load_reminders(
-    config_path: str,
-    spreadsheet: Optional[str] = None,
-    password: Optional[str] = None,
-) -> Reminders:
-    config = Configuration()
-    config.parse_config(config_path)
-    if spreadsheet is not None:
-        config.spreadsheet = spreadsheet
-    if password is not None:
-        config.mail_password = password
-    return Reminders(config)
-
-
-def run_and_capture(
-    uut: Reminders,
-    person: Optional[str],
-    days: int,
-    interactive: bool,
-) -> Tuple[int, str]:
-    stdout = StringIO()
-    with redirect_stdout(stdout):
-        result = uut.send(person, days, interactive)
-    return result, stdout.getvalue().replace("\r\n", "\n")
+def write_example_config(directory: str, password: str = 'abc123') -> str:
+    text = Path('example/config.ini').read_text().replace(
+        'from = slate@slaterockandgravel.com\n',
+        f'from = slate@slaterockandgravel.com\npassword = {password}\n',
+    )
+    config_path = Path(directory) / 'config.ini'
+    config_path.write_text(text)
+    return str(config_path)
 
 
 @pytest.mark.usefixtures("terminal_width_env")
@@ -264,13 +246,16 @@ def test_reminders_validate_actions():
 @patch('smtplib.SMTP.starttls')
 def test_reminders_run_example(mock_starttls, mock_login, mock_send):
     # NOTE: must specify filename, since config.ini assumes it is in same directory as config.ini
-    uut = load_reminders('example/config.ini', 'example/bedrock.xlsx', 'abc123')
-
-    result, output = run_and_capture(uut, None, 14, False)
+    with TemporaryDirectory() as directory:
+        result, output = reminders_and_capture([
+            write_example_config(directory),
+            '-s',
+            'example/bedrock.xlsx',
+        ])
     assert result == 0
     assert mock_starttls.call_count == 1
     assert mock_login.call_count == 1
-    mock_login.assert_called_once_with(uut.config.mail_from, uut.config.mail_password)
+    mock_login.assert_called_once_with('slate@slaterockandgravel.com', 'abc123')
     assert mock_send.call_count == 3
     expected = (
         'Sending emails about items due in the next 14 days:\n'
@@ -346,13 +331,20 @@ def test_reminders_run_missing_spreadsheet():
 @patch('smtplib.SMTP.starttls')
 def test_reminders_run_person_filter(mock_starttls, mock_login, mock_send):
     # NOTE: must specify filename, since config.ini assumes it is in same directory as config.ini
-    uut = load_reminders('example/config.ini', 'example/bedrock.xlsx', 'abc123')
-
-    result, output = run_and_capture(uut, 'fred', 30, False)
+    with TemporaryDirectory() as directory:
+        result, output = reminders_and_capture([
+            write_example_config(directory),
+            '-s',
+            'example/bedrock.xlsx',
+            '-p',
+            'fred',
+            '-d',
+            '30',
+        ])
     assert result == 0
     assert mock_starttls.call_count == 1
     assert mock_login.call_count == 1
-    mock_login.assert_called_once_with(uut.config.mail_from, uut.config.mail_password)
+    mock_login.assert_called_once_with('slate@slaterockandgravel.com', 'abc123')
     assert mock_send.call_count == 1
     expected = (
         'Sending emails about items due in the next 30 days:\n'
@@ -543,13 +535,17 @@ def test_reminders_interactive_exit(mock_prompt, mock_server, mock_send):
 @patch('reminders.reminders.SMTP')
 @patch('builtins.input', side_effect=['email', 'skip', 'exit'])
 def test_reminders_run_interactive(mock_input, mock_smtp):
-    uut = load_reminders('example/config.ini', 'example/bedrock.xlsx', 'abc123')
-
-    result, output = run_and_capture(uut, None, 14, True)
+    with TemporaryDirectory() as directory:
+        result, output = reminders_and_capture([
+            write_example_config(directory),
+            '-s',
+            'example/bedrock.xlsx',
+            '-i',
+        ])
     assert result == 0
     assert mock_input.call_count == 3
     instance = mock_smtp.return_value
-    instance.login.assert_called_once_with(uut.config.mail_from, 'abc123')
+    instance.login.assert_called_once_with('slate@slaterockandgravel.com', 'abc123')
     assert instance.sendmail.call_count == 1
     instance.quit.assert_called_once()
     assert 'No more users' in output
