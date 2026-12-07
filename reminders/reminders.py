@@ -4,9 +4,10 @@ import prettytable
 import re
 import typer
 
-from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 from getpass import getpass
+from numbers import Real
 from pandas import ExcelFile
 from pathlib import Path
 from smtplib import SMTP
@@ -23,6 +24,7 @@ from reminders.types import What
 ROW_HEADER = '_row'
 
 FIELD_RE = re.compile(r'\{.*\}')
+USER_VALUES = re.compile(r'[,;|/]')
 NL = '\n\t'
 
 ###############################################################################
@@ -84,9 +86,9 @@ class Reminders:
                 item[ROW_HEADER] = f"{sheetname}:{row}"
             return result
 
-    def find_user(self, users: list[dict], username: str) -> dict:
+    def find_users(self, users: list[dict], username: str) -> list[dict]:
         """
-        Search the whole list of users to find a user who has something in a field that matches (case-insensitive)
+        Return every user who has a field containing username, case-insensitive.
         """
         matches = []
         searchname = username.lower().strip()
@@ -99,7 +101,13 @@ class Reminders:
                     # if we find a match, break out of the inner loop
                     matches.append(user)
                     break
+        return matches
 
+    def find_user(self, users: list[dict], username: str) -> dict:
+        """
+        Search the whole list of users to find a user who has something in a field that matches (case-insensitive)
+        """
+        matches = self.find_users(users, username)
         if not matches:
             return None
 
@@ -107,6 +115,24 @@ class Reminders:
             raise AmbiguousUser(username, [_.get(ROW_HEADER) for _ in matches])
 
         return matches[0]
+
+    def find_duplicate_users(self, users: list[dict]) -> list[str]:
+        """Create a map of username pieces to rows they came from."""
+        result = {}
+        for user in users:
+            location = user.get(ROW_HEADER)
+            for v in user.values():
+                if not isinstance(v, str) or location == v:
+                    continue
+                parts = [_.strip().lower() for _ in USER_VALUES.split(v) if _.strip()]
+                for k in parts:
+                    result.setdefault(k, []).append(location)
+
+        duplicates = {k: v for k, v in result.items() if len(set(v)) > 1}
+        return [
+            f"{name} duplicated on rows: {', '.join(sorted(set(rows)))}"
+            for name, rows in sorted(duplicates.items())
+        ]
 
     def correlate(self, users: list[dict], actions: list[dict]) -> list[tuple[dict, list[dict]]]:
         """
@@ -118,7 +144,7 @@ class Reminders:
         """
         uname_actions = {}
         for action in actions:
-            for username in action.get(self.config.hdr_user).split('/'):
+            for username in USER_VALUES.split(action.get(self.config.hdr_user)):
                 user = self.find_user(users, username)
                 if not user:
                     raise MissingUser(username, action.get(self.config.hdr_id), action.get(ROW_HEADER))
@@ -301,19 +327,51 @@ class Reminders:
         return False
 
     def valid_date(self, value: Any) -> bool:
-        if isinstance(value, datetime.date):
+        # A blank spreadsheet date is pandas NaT. NaT subclasses datetime, but it
+        # is not a real date: it does not compare equal to itself.
+        if isinstance(value, datetime.date) and value == value:
             return True
         return False
 
+    def valid_id(self, value: Any) -> bool:
+        """
+        True when a cell holds an identifier: a non-blank string or a number.
+        """
+        if isinstance(value, str):
+            return bool(value.strip())
+        if isinstance(value, bool) or value is None or isinstance(value, datetime.date):
+            return False
+        if isinstance(value, Real):
+            return value == value
+        return False
+
+    def assignee_names(self, value: Any) -> list[str]:
+        """
+        Split an assignment cell on '/' into unique, stripped names.
+        """
+        if not self.valid_string(value):
+            return []
+        names = []
+        seen = set()
+        for part in USER_VALUES.split(value):
+            name = part.strip()
+            key = name.lower()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            names.append(name)
+        return names
+
     def validate_users(self, users: list[dict]) -> list[str]:
         """
-        Verifies all users have all "required" fields
+        Verifies all users have required fields, an email address, and no duplicate
+        name, alias, or other field value.
         """
         fields = self.get_fields(self.config.msg_preamble) | self.get_fields(self.config.msg_close)
         fields.discard('days')  # not part of user record
         fields.discard(self.config.hdr_email)  # already check for missing email
 
-        errors = []
+        errors = self.find_duplicate_users(users)
         for user in users:
             reasons = []
             if not self.valid_string(user.get(self.config.hdr_email)):
@@ -328,17 +386,38 @@ class Reminders:
 
         return errors
 
-    def validate_actions(self, actions: list[dict]) -> list[str]:
+    def validate_actions(self, actions: list[dict], users: list[dict]) -> list[str]:
+        """
+        Verifies every action item has an id, at least one assignee (and no ambiguous assignees), a due date, and the
+        columns used in the message table.
+        """
         fields = set(self.config.msg_table_headers)
         # remove the important fields we already check for (to avoid redundant errors)
         fields.discard(self.config.hdr_user)
         fields.discard(self.config.hdr_due)
+        fields.discard(self.config.hdr_id)
 
         errors = []
         for action in actions:
             reasons = []
-            if not self.valid_string(action.get(self.config.hdr_user)):
+            if not self.valid_id(action.get(self.config.hdr_id)):
+                reasons.append('missing id')
+            assignees = self.assignee_names(action.get(self.config.hdr_user))
+            if not assignees:
                 reasons.append('missing assignment')
+            else:
+                missing = []
+                ambiguous = []
+                for assignee in assignees:
+                    matches = self.find_users(users, assignee)
+                    if len(matches) > 1:
+                        ambiguous.append(assignee)
+                    elif not matches:
+                        missing.append(assignee)
+                if ambiguous:
+                    reasons.append(f"ambiguous user: {', '.join(ambiguous)}")
+                if missing:
+                    reasons.append(f"no user(s) for: {', '.join(missing)}")
             if not self.valid_date(action.get(self.config.hdr_due)):
                 reasons.append('missing due date')
             missing = fields - action.keys()
@@ -403,7 +482,7 @@ def get_user_actions(
         raise typer.Exit(2)
 
     actions = reminders.sheet_to_dict(str(spreadsheet_path), reminders.config.tab_action)
-    errors = reminders.validate_actions(actions)
+    errors = reminders.validate_actions(actions, users)
     if errors:
         print(f"Invalid actions: {NL}{NL.join(errors)}")
         raise typer.Exit(3)
@@ -484,6 +563,30 @@ def show_reminders(
             actions.append(item)
     actions = sorted(actions, key=lambda i: reminders._get_time(i[reminders.config.hdr_due]))
     reminders.print(reminders._create_table(actions, Format.TEXT))
+    raise typer.Exit(0)
+
+
+@app.command("check", help="Check configuration and action item data.")
+def check_reminders(
+    config: ConfigFileArgument,
+    spreadsheet: SpreadsheetOption = None,
+) -> None:
+    """Check that users are unique and every assignee is found by find_users()."""
+    reminders = create_reminders(config, spreadsheet)
+    spreadsheet_path = Path(reminders.config.spreadsheet)
+
+    users = reminders.sheet_to_dict(str(spreadsheet_path), reminders.config.tab_user)
+    user_errors = reminders.validate_users(users)
+
+    actions = reminders.sheet_to_dict(str(spreadsheet_path), reminders.config.tab_action)
+    action_errors = reminders.validate_actions(actions, users)
+    if user_errors or action_errors:
+        if user_errors:
+            print(f"Invalid users:{NL}{NL.join(user_errors)}")
+        if action_errors:
+            print(f"Invalid actions:{NL}{NL.join(action_errors)}")
+        raise typer.Exit(6)
+    reminders.print(f"Checked {len(actions)} action items")
     raise typer.Exit(0)
 
 

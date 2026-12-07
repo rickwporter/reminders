@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
@@ -213,24 +214,65 @@ def test_reminders_validate_users():
     assert 'Betty Rubble (Users:4) error(s): missing email, missing email fields Bar/Foo' in errors
 
 
+def test_reminders_validate_users_unique():
+    uut = Reminders()
+    uut.config.parse_config('example/config.ini')
+    users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
+
+    users.append({
+        ROW_HEADER: 'Users:5',
+        'User': 'Fred Flintstone',
+        'First': 'Freddie',
+        'Email': 'freddie@example.com',
+    })
+    users[3].update({uut.config.hdr_email: '   '})
+    errors = uut.validate_users(users)
+    assert errors == [
+        "fred flintstone duplicated on rows: Users:1, Users:5",
+        'Betty Rubble (Users:4) error(s): missing email',
+    ]
+
+    # A shared alias is a duplicate even when the user names differ.
+    users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
+    users[2].update({'Aliases': 'FF'})
+    errors = uut.validate_users(users)
+    assert errors == [
+        "ff duplicated on rows: Users:1, Users:3",
+    ]
+
+
 def test_reminders_validate_actions():
     uut = Reminders()
     uut.config.parse_config('example/config.ini')  # correlation needs the fields initialized
     actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+    users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
 
-    assert uut.validate_actions(actions) == []
+    assert uut.validate_actions(actions, users) == []
+
+    numbered = dict(actions[1])
+    numbered[uut.config.hdr_id] = 12
+    assert uut.validate_actions([numbered], users) == []
+    missing_id = dict(actions[0])
+    missing_id[uut.config.hdr_id] = None
+    assert uut.validate_actions([missing_id], users) == ['None (Actions:1) error(s): missing id']
+
+    unknown = dict(actions[2])
+    unknown[uut.config.hdr_user] = 'Bam Bam/slate'
+    assert uut.validate_actions([unknown], users) == [
+        "FS1 (Actions:3) error(s): ambiguous user: slate, no user(s) for: Bam Bam",
+    ]
 
     actions[0].update({uut.config.hdr_user: ''})
     actions[3].pop(uut.config.hdr_user, None)
     actions[3].update({uut.config.hdr_due: None})
-    errors = uut.validate_actions(actions)
+    errors = uut.validate_actions(actions, users)
     assert len(errors) == 2
     assert 'SG1 (Actions:1) error(s): missing assignment' in errors
     assert 'Rubble1 (Actions:4) error(s): missing assignment, missing due date' in errors
 
     # change template to catch all actions
     uut.config.msg_table_headers = ['Sna', 'Foo']
-    errors = uut.validate_actions(actions)
+    errors = uut.validate_actions(actions, users)
     assert len(errors) == 4
     assert 'SG1 (Actions:1) error(s): missing assignment, missing table fields Foo/Sna' in errors
     assert 'SG2 (Actions:2) error(s): missing table fields Foo/Sna' in errors
@@ -400,6 +442,35 @@ def test_reminders_run_missing_bad_actions():
     ])
     assert result == 3
     assert output.startswith('Invalid actions:')
+
+
+def test_reminders_valid_id_and_date():
+    uut = Reminders()
+    assert uut.valid_id('SG1') is True
+    assert uut.valid_id(12) is True
+    assert uut.valid_id(12.0) is True
+    assert uut.valid_id('  ') is False
+    assert uut.valid_id(None) is False
+    assert uut.valid_id(True) is False
+    assert uut.valid_id(object()) is False
+    assert uut.valid_id(float('nan')) is False
+    moment = datetime(2030, 3, 24)
+    assert uut.valid_id(moment) is False
+
+
+def test_reminders_valid_date():
+    uut = Reminders()
+    moment = datetime(2030, 3, 24)
+    assert uut.valid_date(moment) is True
+    assert uut.valid_date(moment.date()) is True
+    assert uut.valid_date(None) is False
+    assert uut.valid_date(pd.NaT) is False
+
+
+def test_reminders_assignee_names():
+    uut = Reminders()
+    assert uut.assignee_names('Fred/fred/ /Barney') == ['Fred', 'Barney']
+    assert uut.assignee_names(None) == []
 
 
 def test_reminders_get_time():
@@ -599,6 +670,79 @@ def test_main_failure():
     assert stdout.getvalue().replace("\r\n", "\n") == 'resources/missing_config.ini is not a file\n'
 
 
+def test_reminders_check_example():
+    result, output = reminders_and_capture([
+        'check',
+        'example/config.ini',
+        '-s',
+        'example/bedrock.xlsx',
+    ])
+    assert result == 0
+    assert output == 'Checked 4 action items\n'
+
+
+def test_reminders_check_empty_config():
+    with TemporaryDirectory() as directory:
+        config_path = Path(directory) / 'empty.ini'
+        config_path.write_text('')
+        result, output = reminders_and_capture(['check', str(config_path)])
+    assert result == 5
+    assert output.startswith('Configuration errors:\n')
+    assert '\tMissing action identifier field\n' in output
+
+
+def test_reminders_check_bad_items():
+    result, output = reminders_and_capture([
+        'check',
+        'example/config.ini',
+        '-s',
+        'resources/bad_items.xlsx',
+    ])
+    assert result == 6
+    assert output == (
+        'Invalid users:\n'
+        '\tBetty Rubble (Users:4) error(s): missing email\n'
+        'Invalid actions:\n'
+        '\tnan (Actions:1) error(s): missing id, ambiguous user: slate, missing due date\n'
+        '\tSG2 (Actions:2) error(s): missing assignment\n'
+        '\tFS1 (Actions:3) error(s): no user(s) for: Bam Bam\n'
+    )
+
+
+def test_reminders_check_only_users_or_actions():
+    text = Path('example/config.ini').read_text()
+    with TemporaryDirectory() as directory:
+        users_config = Path(directory) / 'users.ini'
+        users_config.write_text(text.replace('tab_actions = Actions', 'tab_actions = ValidActions'))
+        result, output = reminders_and_capture([
+            'check',
+            str(users_config),
+            '-s',
+            'resources/bad_items.xlsx',
+        ])
+        assert result == 6
+        assert output == (
+            'Invalid users:\n'
+            '\tBetty Rubble (Users:4) error(s): missing email\n'
+        )
+
+        actions_config = Path(directory) / 'actions.ini'
+        actions_config.write_text(text.replace('tab_users = Users', 'tab_users = ValidUsers'))
+        result, output = reminders_and_capture([
+            'check',
+            str(actions_config),
+            '-s',
+            'resources/bad_items.xlsx',
+        ])
+    assert result == 6
+    assert output == (
+        'Invalid actions:\n'
+        '\tnan (Actions:1) error(s): missing id, ambiguous user: slate, missing due date\n'
+        '\tSG2 (Actions:2) error(s): missing assignment\n'
+        '\tFS1 (Actions:3) error(s): no user(s) for: Bam Bam\n'
+    )
+
+
 def test_reminders_show_due_actions():
     result, output = reminders_and_capture([
         'show',
@@ -656,7 +800,9 @@ def test_cli_help():
     assert result.exit_code == 0
     assert "send" in result.stdout
     assert "show" in result.stdout
+    assert "check" in result.stdout
     assert "Show action items that are due." in result.stdout
+    assert "Check configuration and action item data." in result.stdout
 
     send_help = CliRunner().invoke(app, ['send', '--help'])
     assert send_help.exit_code == 0
@@ -670,3 +816,10 @@ def test_cli_help():
     for flag in ('--spreadsheet', '--person', '--days'):
         assert flag in show_help.stdout
     assert "--interactive" not in show_help.stdout
+
+    check_help = CliRunner().invoke(app, ['check', '--help'])
+    assert check_help.exit_code == 0
+    assert "CONFIG-FILE      <str>  Configuration file [required]" in check_help.stdout
+    assert "--spreadsheet" in check_help.stdout
+    for flag in ('--person', '--days', '--interactive'):
+        assert flag not in check_help.stdout
