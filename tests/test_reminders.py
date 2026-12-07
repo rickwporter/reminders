@@ -248,6 +248,7 @@ def test_reminders_run_example(mock_starttls, mock_login, mock_send):
     # NOTE: must specify filename, since config.ini assumes it is in same directory as config.ini
     with TemporaryDirectory() as directory:
         result, output = reminders_and_capture([
+            'send',
             write_example_config(directory),
             '-s',
             'example/bedrock.xlsx',
@@ -270,7 +271,7 @@ def test_reminders_run_empty_config():
     with TemporaryDirectory() as directory:
         config_path = Path(directory) / 'empty.ini'
         config_path.write_text('')
-        result, output = reminders_and_capture([str(config_path)])
+        result, output = reminders_and_capture(['send', str(config_path)])
     assert result == 5
     expected = (
         'Configuration errors:\n'
@@ -291,13 +292,13 @@ def test_reminders_run_empty_config():
 
 @pytest.mark.usefixtures("terminal_width_env")
 def test_reminders_run_no_config():
-    result = CliRunner().invoke(app, ['-s', 'example/bedrock.xlsx'])
+    result = CliRunner().invoke(app, ['send', '-s', 'example/bedrock.xlsx'])
     assert result.exit_code == 2
     assert "Missing argument 'CONFIG-FILE'" in result.stderr
 
 
 def test_reminders_run_no_spreadsheet():
-    result, output = reminders_and_capture(['example/config.ini'])
+    result, output = reminders_and_capture(['send', 'example/config.ini'])
     assert result == 1
     assert output == 'bedrock.xlsx is not a file!\n'
 
@@ -309,7 +310,7 @@ def test_reminders_run_spreadsheet_unset():
     with TemporaryDirectory() as directory:
         config_path = Path(directory) / 'config.ini'
         config_path.write_text(config)
-        result, output = reminders_and_capture([str(config_path)])
+        result, output = reminders_and_capture(['send', str(config_path)])
     assert result == 1
     assert output == (
         'Missing spreadsheet: pass --spreadsheet or set source/spreadsheet in the config file\n'
@@ -318,6 +319,7 @@ def test_reminders_run_spreadsheet_unset():
 
 def test_reminders_run_missing_spreadsheet():
     result, output = reminders_and_capture([
+        'send',
         'example/config.ini',
         '-s',
         'example/missing.xlsx',
@@ -333,6 +335,7 @@ def test_reminders_run_person_filter(mock_starttls, mock_login, mock_send):
     # NOTE: must specify filename, since config.ini assumes it is in same directory as config.ini
     with TemporaryDirectory() as directory:
         result, output = reminders_and_capture([
+            'send',
             write_example_config(directory),
             '-s',
             'example/bedrock.xlsx',
@@ -356,6 +359,7 @@ def test_reminders_run_person_filter(mock_starttls, mock_login, mock_send):
 def test_reminders_run_missing_person_filter():
     # NOTE: must specify filename, since config.ini assumes it is in same directory as config.ini
     result, output = reminders_and_capture([
+        'send',
         'example/config.ini',
         '-s',
         'example/bedrock.xlsx',
@@ -370,6 +374,7 @@ def test_reminders_run_missing_person_filter():
 
 def test_reminders_run_missing_config():
     result, output = reminders_and_capture([
+        'send',
         'resources/missing_config.ini',
         '-s',
         'example/bedrock.xlsx',
@@ -380,6 +385,7 @@ def test_reminders_run_missing_config():
 
 def test_reminders_run_missing_bad_users():
     result, output = reminders_and_capture([
+        'send',
         'resources/bad_users.ini',
         '-s',
         'example/bedrock.xlsx',
@@ -390,6 +396,7 @@ def test_reminders_run_missing_bad_users():
 
 def test_reminders_run_missing_bad_actions():
     result, output = reminders_and_capture([
+        'send',
         'resources/bad_actions.ini',
         '-s',
         'example/bedrock.xlsx',
@@ -537,6 +544,7 @@ def test_reminders_interactive_exit(mock_prompt, mock_server, mock_send):
 def test_reminders_run_interactive(mock_input, mock_smtp):
     with TemporaryDirectory() as directory:
         result, output = reminders_and_capture([
+            'send',
             write_example_config(directory),
             '-s',
             'example/bedrock.xlsx',
@@ -556,6 +564,7 @@ def test_main_success():
     stdout = StringIO()
     argv = [
         'reminders',
+        'send',
         'example/config.ini',
         '-s',
         'example/bedrock.xlsx',
@@ -578,6 +587,7 @@ def test_main_failure():
     stdout = StringIO()
     argv = [
         'reminders',
+        'send',
         'resources/missing_config.ini',
         '-s',
         'example/bedrock.xlsx',
@@ -592,10 +602,74 @@ def test_main_failure():
     assert stdout.getvalue().replace("\r\n", "\n") == 'resources/missing_config.ini is not a file\n'
 
 
+def test_reminders_show_due_actions():
+    result, output = reminders_and_capture([
+        'show',
+        'example/config.ini',
+        '-s',
+        'example/bedrock.xlsx',
+    ])
+    assert result == 0
+    uut = Reminders()
+    uut.config.parse_config('example/config.ini')
+    actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+    by_id = {item.get('ID'): item for item in actions}
+    # Overdue open items, in due-date order. SG1 is still open but not due yet,
+    # and FS1 is closed.
+    due = [by_id['Rubble1'], by_id['SG2']]
+    assert output == f"{uut._create_table(due, Format.TEXT)}\n"
+
+
+def test_reminders_show_person_filter():
+    result, output = reminders_and_capture([
+        'show',
+        'example/config.ini',
+        '-s',
+        'example/bedrock.xlsx',
+        '-p',
+        'fred',
+        '-d',
+        '30',
+    ])
+    assert result == 0
+    uut = Reminders()
+    uut.config.parse_config('example/config.ini')
+    actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+    fred_due = [item for item in actions if item.get('ID') == 'SG2']
+    assert output == f"{uut._create_table(fred_due, Format.TEXT)}\n"
+
+
+def test_reminders_show_missing_person():
+    result, output = reminders_and_capture([
+        'show',
+        'example/config.ini',
+        '-s',
+        'example/bedrock.xlsx',
+        '-p',
+        'Pebbles',
+    ])
+    assert result == 0
+    assert output.startswith("No open user actions found in")
+    assert "bedrock.xlsx for Pebbles in the next 14 days" in output
+
+
 @pytest.mark.usefixtures("terminal_width_env")
 def test_cli_help():
     result = CliRunner().invoke(app, ['--help'])
     assert result.exit_code == 0
-    assert "CONFIG-FILE      <str>  Configuration file [required]" in result.stdout
+    assert "send" in result.stdout
+    assert "show" in result.stdout
+    assert "Show action items that are due." in result.stdout
+
+    send_help = CliRunner().invoke(app, ['send', '--help'])
+    assert send_help.exit_code == 0
+    assert "CONFIG-FILE      <str>  Configuration file [required]" in send_help.stdout
     for flag in ('--spreadsheet', '--person', '--days', '--interactive', '-i'):
-        assert flag in result.stdout
+        assert flag in send_help.stdout
+
+    show_help = CliRunner().invoke(app, ['show', '--help'])
+    assert show_help.exit_code == 0
+    assert "CONFIG-FILE      <str>  Configuration file [required]" in show_help.stdout
+    for flag in ('--spreadsheet', '--person', '--days'):
+        assert flag in show_help.stdout
+    assert "--interactive" not in show_help.stdout
