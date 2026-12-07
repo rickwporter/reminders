@@ -360,23 +360,11 @@ class Reminders:
 ###############################################################################
 # CLI function definitions
 ###############################################################################
-@app.command("send", help="Send action items that coming due.")
-def send_reminders(
-    config: ConfigFileArgument,
-    spreadsheet: SpreadsheetOption = None,
-    person: PersonOption = None,
-    days: DaysOption = 14,
-    interactive: Annotated[
-        bool,
-        typer.Option(
-            "-i",
-            "--interactive",
-            help="Interactive mode allows viewing per user data before sending.",
-            show_default=False,
-        ),
-    ] = False,
-) -> None:
-    """Parse the specified Excel file looking for action items to remind."""
+def create_reminders(config: str, spreadsheet: Optional[str]) -> Reminders:
+    """
+    Load and check the configuration, then return a Reminders object for that
+    spreadsheet. Exits when the config or spreadsheet is missing or invalid.
+    """
     if not Path(config).is_file():
         print(f"{config} is not a file")
         raise typer.Exit(4)
@@ -400,8 +388,19 @@ def send_reminders(
         print(f"{spreadsheet_path.as_posix()} is not a file!")
         raise typer.Exit(1)
 
-    reminders = Reminders(loaded)
+    return Reminders(loaded)
 
+
+def get_user_actions(
+    reminders: Reminders,
+    person: Optional[str],
+    days: int,
+) -> List[Tuple[Dict, List[Dict]]]:
+    """
+    Keep open action items due within the given number of days and group them
+    by user. Exits when the workbook data is invalid or nothing is due.
+    """
+    spreadsheet_path = Path(reminders.config.spreadsheet)
     users = reminders.sheet_to_dict(str(spreadsheet_path), reminders.config.tab_user)
     errors = reminders.validate_users(users)
     if errors:
@@ -440,10 +439,56 @@ def send_reminders(
         )
         raise typer.Exit(0)
 
+    return user_actions
+
+
+@app.command("send", help="Send action items that coming due.")
+def send_reminders(
+    config: ConfigFileArgument,
+    spreadsheet: SpreadsheetOption = None,
+    person: PersonOption = None,
+    days: DaysOption = 14,
+    interactive: Annotated[
+        bool,
+        typer.Option(
+            "-i",
+            "--interactive",
+            help="Interactive mode allows viewing per user data before sending.",
+            show_default=False,
+        ),
+    ] = False,
+) -> None:
+    """Parse the specified Excel file looking for action items to remind."""
+    reminders = create_reminders(config, spreadsheet)
+    user_actions = get_user_actions(reminders, person, days)
     if not interactive:
         reminders.send_all_emails(user_actions, days)
     else:
         reminders.interactive_send_email(user_actions, days)
+    raise typer.Exit(0)
+
+
+@app.command("show", help="Show action items that are due.")
+def show_reminders(
+    config: ConfigFileArgument,
+    spreadsheet: SpreadsheetOption = None,
+    person: PersonOption = None,
+    days: DaysOption = 14,
+) -> None:
+    """Print a table of action items that are due."""
+    reminders = create_reminders(config, spreadsheet)
+    user_actions = get_user_actions(reminders, person, days)
+    seen = set()
+    actions = []
+    for _user, items in user_actions:
+        for item in items:
+            marker = item.get(ROW_HEADER)
+            if marker in seen:
+                continue
+            seen.add(marker)
+            actions.append(item)
+    actions = sorted(actions, key=lambda i: reminders._get_time(i[reminders.config.hdr_due]))
+    reminders.print(reminders._create_table(actions, Format.TEXT))
     raise typer.Exit(0)
 
 

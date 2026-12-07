@@ -24,6 +24,13 @@ uv run reminders --help
 
 This program includes many fields to generate emails. The configuration file is a required argument. It supplies the email and message settings — too many to pass as CLI options. The spreadsheet can be passed with `--spreadsheet` or set in the configuration file.
 
+```sh
+uv run reminders send config.ini
+uv run reminders show config.ini
+```
+
+`send` emails people about open action items that are due. `show` prints those items as a table.
+
 The spreadsheet is taken from the first of these that is set:
 * `-s|--spreadsheet` - Excel spreadsheet to query
 * **source/spreadsheet** in the configuration file
@@ -31,7 +38,7 @@ The spreadsheet is taken from the first of these that is set:
 Other options:
 * `-d|--days` - specifies how many days before the item is due. Currently, defaults to 14 days.
 * `-p|--person` - used to target at a specific person
-* `-i|--interactive` - provides interactive mode where you can skip single users, or just view.
+* `-i|--interactive` - `send` only. Provides interactive mode where you can skip single users, or just view.
 
 These options may change over time, so consutling the current `--help` is the best way to see what you are doing.
 
@@ -91,8 +98,8 @@ There is a short example in `example/`. The example allows you to see how this c
 
 Here's an example run:
 ```sh
-~/reminders/example> uv run reminders config.ini -i
-example % uv run reminders config.ini -i
+~/reminders/example> uv run reminders send config.ini -i
+example % uv run reminders send config.ini -i
 Barney Rubble: 2
 What should be done with Barney Rubble's action?
   skip - skip sending email to this user
