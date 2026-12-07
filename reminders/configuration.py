@@ -1,5 +1,4 @@
 from configparser import ConfigParser
-from typing import List
 
 
 ###############################################################################
@@ -82,7 +81,7 @@ class Configuration:
                 self.msg_table_align.update({name: align})
         return
 
-    def check_config(self) -> List[str]:
+    def check_config(self) -> list[str]:
         """
         Insures all the "required" fields have been filled in.
 

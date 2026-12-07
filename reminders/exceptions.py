@@ -1,6 +1,3 @@
-from typing import List
-
-
 class MissingUser(Exception):
     """
     Simple wrapper to format a missing user correctly.
@@ -14,6 +11,6 @@ class AmbiguousUser(Exception):
     """
     Simple wrapper to format errors
     """
-    def __init__(self, username: str, matches: List[str]):
+    def __init__(self, username: str, matches: list[str]):
         message = f"Ambiguous result for '{username}' matches: {', '.join(matches)}"
         super().__init__(message)

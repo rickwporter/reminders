@@ -12,11 +12,6 @@ from pathlib import Path
 from smtplib import SMTP
 from typing import Annotated
 from typing import Any
-from typing import Dict
-from typing import List
-from typing import Optional
-from typing import Set
-from typing import Tuple
 
 from reminders.configuration import Configuration
 from reminders.exceptions import AmbiguousUser
@@ -40,7 +35,7 @@ ConfigFileArgument = Annotated[
     typer.Argument(metavar="CONFIG-FILE", help="Configuration file"),
 ]
 SpreadsheetOption = Annotated[
-    Optional[str],
+    str | None,
     typer.Option(
         "-s",
         "--spreadsheet",
@@ -49,7 +44,7 @@ SpreadsheetOption = Annotated[
     ),
 ]
 PersonOption = Annotated[
-    Optional[str],
+    str | None,
     typer.Option(
         "-p",
         "--person",
@@ -67,7 +62,7 @@ DaysOption = Annotated[
 # Class definition
 ###############################################################################
 class Reminders:
-    def __init__(self, config: Optional[Configuration] = None):
+    def __init__(self, config: Configuration | None = None):
         self.config = config if config is not None else Configuration()
 
     def print(self, *args, **kwargs) -> None:
@@ -76,7 +71,7 @@ class Reminders:
         """
         print(*args, **kwargs)
 
-    def sheet_to_dict(self, filename: str, sheetname: str) -> List[Dict]:
+    def sheet_to_dict(self, filename: str, sheetname: str) -> list[dict]:
         """
         Open the Excel file and parse the items in the specified sheet to a list of
         dictionaries, where the dictionary property names align with the sheet header
@@ -89,7 +84,7 @@ class Reminders:
                 item[ROW_HEADER] = f"{sheetname}:{row}"
             return result
 
-    def find_user(self, users: List[Dict], username: str) -> Dict:
+    def find_user(self, users: list[dict], username: str) -> dict:
         """
         Search the whole list of users to find a user who has something in a field that matches (case-insensitive)
         """
@@ -113,7 +108,7 @@ class Reminders:
 
         return matches[0]
 
-    def correlate(self, users: List[Dict], actions: List[Dict]) -> List[Tuple[Dict, List[Dict]]]:
+    def correlate(self, users: list[dict], actions: list[dict]) -> list[tuple[dict, list[dict]]]:
         """
         Organizes the actions by user. It returns a list of tuples(user, list(actions))
 
@@ -144,7 +139,7 @@ class Reminders:
             value = str(value.date())
         return str(value)
 
-    def _get_time(self, value: datetime.datetime) -> Optional[datetime.date]:
+    def _get_time(self, value: datetime.datetime) -> datetime.date | None:
         """
         Pulls the date out of the provided value
         """
@@ -152,7 +147,7 @@ class Reminders:
             return value.date()
         return None
 
-    def substitute(self, template: str, user: Dict, days: int) -> str:
+    def substitute(self, template: str, user: dict, days: int) -> str:
         """
         Substitutes the {}'s in the template with either the days, or a value
         from the user.
@@ -172,7 +167,7 @@ class Reminders:
 
         return FIELD_RE.sub(lambda m: new_value(m.group()), template)
 
-    def _create_table(self, actions: List[Dict], fmt: Format) -> str:
+    def _create_table(self, actions: list[dict], fmt: Format) -> str:
         """
         Creates a formatted table out of the list of actions.
         """
@@ -212,7 +207,7 @@ class Reminders:
         server.login(self.config.mail_from, password)
         return server
 
-    def send_email_via_server(self, server: SMTP, user: Dict, actions: List[Dict], days: int) -> None:
+    def send_email_via_server(self, server: SMTP, user: dict, actions: list[dict], days: int) -> None:
         """
         Formats the message to the user, and sends it using the server.
         """
@@ -240,7 +235,7 @@ class Reminders:
         server.sendmail(self.config.mail_from, to, message.as_string())
         return
 
-    def send_all_emails(self, user_actions: Dict, days: int) -> None:
+    def send_all_emails(self, user_actions: dict, days: int) -> None:
         """
         Send emails to all the users in the list with actions.
         """
@@ -257,7 +252,7 @@ class Reminders:
         server.quit()
         return
 
-    def prompt_for_what(self, user: Dict, actions: List[Dict]) -> What:
+    def prompt_for_what(self, user: dict, actions: list[dict]) -> What:
         """
         Provides menu for what to do with a particular user/actions.
         """
@@ -276,7 +271,7 @@ class Reminders:
                 self.print(f"{self._create_table(actions, Format.TEXT)}")
         return what
 
-    def interactive_send_email(self, user_actions: List[Tuple[Dict, List[Dict]]], days: int) -> None:
+    def interactive_send_email(self, user_actions: list[tuple[dict, list[dict]]], days: int) -> None:
         """
         Walks the user/actions, prompts what to do for each user, and takes the
         appropriate action.
@@ -297,7 +292,7 @@ class Reminders:
             server.quit()
         return
 
-    def get_fields(self, string: str) -> Set[str]:
+    def get_fields(self, string: str) -> set[str]:
         return set([_.replace('{', '').replace('}', '') for _ in FIELD_RE.findall(string)])
 
     def valid_string(self, value: Any) -> bool:
@@ -310,7 +305,7 @@ class Reminders:
             return True
         return False
 
-    def validate_users(self, users: List[Dict]) -> List[str]:
+    def validate_users(self, users: list[dict]) -> list[str]:
         """
         Verifies all users have all "required" fields
         """
@@ -333,7 +328,7 @@ class Reminders:
 
         return errors
 
-    def validate_actions(self, actions: List[Dict]) -> List[str]:
+    def validate_actions(self, actions: list[dict]) -> list[str]:
         fields = set(self.config.msg_table_headers)
         # remove the important fields we already check for (to avoid redundant errors)
         fields.discard(self.config.hdr_user)
@@ -360,7 +355,7 @@ class Reminders:
 ###############################################################################
 # CLI function definitions
 ###############################################################################
-def create_reminders(config: str, spreadsheet: Optional[str]) -> Reminders:
+def create_reminders(config: str, spreadsheet: str | None) -> Reminders:
     """
     Load and check the configuration, then return a Reminders object for that
     spreadsheet. Exits when the config or spreadsheet is missing or invalid.
@@ -393,9 +388,9 @@ def create_reminders(config: str, spreadsheet: Optional[str]) -> Reminders:
 
 def get_user_actions(
     reminders: Reminders,
-    person: Optional[str],
+    person: str | None,
     days: int,
-) -> List[Tuple[Dict, List[Dict]]]:
+) -> list[tuple[dict, list[dict]]]:
     """
     Keep open action items due within the given number of days and group them
     by user. Exits when the workbook data is invalid or nothing is due.
