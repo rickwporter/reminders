@@ -4,9 +4,6 @@ from datetime import datetime
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Dict
-from typing import List
-from typing import Tuple
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
@@ -34,7 +31,7 @@ def terminal_width_env():
          yield
 
 
-def find_actions(correlated: List[Tuple], firstname: str) -> List[Dict]:
+def find_actions(correlated: list[tuple], firstname: str) -> list[dict]:
     for (user, user_actions) in correlated:
         if user.get('First') == firstname:
             return user_actions
@@ -57,7 +54,7 @@ def write_example_config(directory: str, password: str = 'abc123') -> str:
 
 
 @pytest.mark.usefixtures("terminal_width_env")
-def reminders_and_capture(args: List[str]) -> Tuple[int, str]:
+def reminders_and_capture(args: list[str]) -> tuple[int, str]:
     result = CliRunner().invoke(app, args)
     if result.exception is not None and not isinstance(result.exception, SystemExit):
         raise result.exception
