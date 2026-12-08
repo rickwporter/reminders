@@ -27,9 +27,13 @@ This program includes many fields to generate emails. The configuration file is 
 ```sh
 uv run reminders send config.ini
 uv run reminders show config.ini
+uv run reminders check config.ini
 ```
 
-`send` emails people about open action items that are due. `show` prints those items as a table.
+Here's a quick explanation of each sub-command:
+* `send` emails people about open action items that are due. 
+* `show` prints those items as a table. 
+* `check` validates the configuration, the users, and every action item. Each action item needs an id, an assignee, and a due date. User field values cannot be duplicated, and every assignee must match a user.
 
 The spreadsheet is taken from the first of these that is set:
 * `-s|--spreadsheet` - Excel spreadsheet to query
