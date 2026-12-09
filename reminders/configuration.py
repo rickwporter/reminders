@@ -47,6 +47,11 @@ class Configuration:
         config.read(filename)
         self.update_config(config)
 
+    @staticmethod
+    def _to_list(original: str) -> list[str]:
+        """Turn the original string into a list of strings, split by ','."""
+        return [_.strip() for _ in original.split(',') if _.strip()]
+
     def update_config(self, config: SafeConfigParser) -> None:
         self.spreadsheet = config.get(CSECT_SOURCE, 'spreadsheet') or self.spreadsheet
         self.tab_user = config.get(CSECT_SOURCE, 'tab_users') or self.tab_user
@@ -62,14 +67,12 @@ class Configuration:
         self.mail_password = config.get(CSECT_EMAIL, 'password') or self.mail_password
         self.mail_from = config.get(CSECT_EMAIL, 'from') or self.mail_from
         self.mail_subject = config.get(CSECT_EMAIL, 'subject') or self.mail_subject
-        self.mail_cc = [_.strip() for _ in config.get(CSECT_EMAIL, 'cc').split(',') if _.strip()] or self.mail_cc
+        self.mail_cc = self._to_list(config.get(CSECT_EMAIL, 'cc')) or self.mail_cc
 
         self.msg_preamble = config.get(CSECT_MSG, 'preamble') or self.msg_preamble
         self.msg_close = config.get(CSECT_MSG, 'close') or self.msg_close
-        self.msg_table_headers = [
-            _.strip() for _ in config.get(CSECT_MSG, 'columns').split(',') if _.strip()
-        ] or self.msg_table_headers
-        avalues = [_.strip() for _ in config.get(CSECT_MSG, 'align').split(',') if _.strip()]
+        self.msg_table_headers = self._to_list(config.get(CSECT_MSG, 'columns')) or self.msg_table_headers
+        avalues = self._to_list(config.get(CSECT_MSG, 'align'))
         if avalues:
             self.msg_table_align = {}
             for a in avalues:
