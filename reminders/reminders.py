@@ -7,12 +7,15 @@ import typer
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from getpass import getpass
+from io import BytesIO
 from numbers import Real
 from pandas import ExcelFile
 from pathlib import Path
 from smtplib import SMTP
 from typing import Annotated
 from typing import Any
+from urllib.parse import urlparse
+from urllib.request import urlopen
 
 from reminders.configuration import Configuration
 from reminders.exceptions import AmbiguousUser
@@ -41,7 +44,7 @@ SpreadsheetOption = Annotated[
     typer.Option(
         "-s",
         "--spreadsheet",
-        help="Excel spreadsheet to query. Overrides source/spreadsheet in the config file.",
+        help="Excel spreadsheet to query, as a file path or URL. Overrides source/spreadsheet in the config file.",
         show_default=False,
     ),
 ]
@@ -74,12 +77,38 @@ class Reminders:
         """
         print(*args, **kwargs)
 
-    def open_xls(self, filename: str) -> None:
+    @staticmethod
+    def is_spreadsheet_url(value: str) -> bool:
+        """True when value is an HTTP or HTTPS URL."""
+        parsed = urlparse(value.strip())
+        return parsed.scheme.lower() in {'http', 'https'} and bool(parsed.netloc)
+
+    def open_xls(self, filename: str) -> str | None:
         """
         Open the Excel workbook and keep it for later sheet reads.
+
+        A local path must name a file. An http or https URL is downloaded and
+        the response bytes are opened. Returns an error message when the file
+        is missing, the download fails, or the response is empty.
         """
         assert self.xls is None  # this is a one-time operation
-        self.xls = ExcelFile(filename)
+        if not self.is_spreadsheet_url(filename):
+            spreadsheet_path = Path(filename)
+            if not spreadsheet_path.is_file():
+                return f"{spreadsheet_path.as_posix()} is not a file!"
+            self.xls = ExcelFile(filename)
+            return None
+
+        url = filename.strip()
+        try:
+            with urlopen(url) as response:
+                data = response.read()
+            if not data:
+                raise ValueError('empty response')
+        except (OSError, ValueError) as exc:
+            return f"Could not download spreadsheet {url}: {exc}"
+        self.xls = ExcelFile(BytesIO(data))
+        return None
 
     def sheet_to_dict(self, sheetname: str) -> list[dict]:
         """
@@ -444,7 +473,7 @@ class Reminders:
 def create_reminders(config: str, spreadsheet: str | None) -> Reminders:
     """
     Load and check the configuration, then return a Reminders object for that
-    spreadsheet. Exits when the config or spreadsheet is missing or invalid.
+    spreadsheet. Exits when the config is missing or invalid, or no spreadsheet is set.
     """
     if not Path(config).is_file():
         print(f"{config} is not a file")
@@ -464,11 +493,6 @@ def create_reminders(config: str, spreadsheet: str | None) -> Reminders:
         print("Missing spreadsheet: pass --spreadsheet or set source/spreadsheet in the config file")
         raise typer.Exit(1)
 
-    spreadsheet_path = Path(loaded.spreadsheet)
-    if not spreadsheet_path.is_file():
-        print(f"{spreadsheet_path.as_posix()} is not a file!")
-        raise typer.Exit(1)
-
     return Reminders(loaded)
 
 
@@ -481,8 +505,11 @@ def get_user_actions(
     Keep open action items due within the given number of days and group them
     by user. Exits when the workbook data is invalid or nothing is due.
     """
-    spreadsheet_path = Path(reminders.config.spreadsheet)
-    reminders.open_xls(str(spreadsheet_path))
+    error = reminders.open_xls(reminders.config.spreadsheet)
+    if error:
+        print(error)
+        raise typer.Exit(1)
+
     users = reminders.sheet_to_dict(reminders.config.tab_user)
     errors = reminders.validate_users(users)
     if errors:
@@ -516,7 +543,7 @@ def get_user_actions(
     if not user_actions:
         filter_info = f" for {person}" if person else ""
         print(
-            f"No open user actions found in {str(spreadsheet_path)}"
+            f"No open user actions found in {reminders.config.spreadsheet}"
             f"{filter_info} in the next {days} days"
         )
         raise typer.Exit(0)
@@ -581,7 +608,10 @@ def check_reminders(
 ) -> None:
     """Check that users are unique and every assignee is found by find_users()."""
     reminders = create_reminders(config, spreadsheet)
-    reminders.open_xls(str(Path(reminders.config.spreadsheet)))
+    error = reminders.open_xls(reminders.config.spreadsheet)
+    if error:
+        print(error)
+        raise typer.Exit(1)
 
     users = reminders.sheet_to_dict(reminders.config.tab_user)
     user_errors = reminders.validate_users(users)

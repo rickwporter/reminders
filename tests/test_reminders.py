@@ -1,14 +1,17 @@
 import os
 from contextlib import redirect_stdout
 from datetime import datetime
+from io import BytesIO
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock
 from unittest.mock import patch
+from urllib.error import URLError
 
 import pandas as pd
 import pytest
+from pandas import ExcelFile
 from typer.testing import CliRunner
 
 from reminders import AmbiguousUser
@@ -65,9 +68,9 @@ def reminders_and_capture(args: list[str]) -> tuple[int, str]:
 def test_reminders_sheet_to_dict_errors():
     uut = Reminders()
     assert uut.xls is None
-    with pytest.raises(FileNotFoundError):
-        uut.open_xls('foo')
-    uut.open_xls('example/bedrock.xlsx')
+    assert uut.open_xls('foo') == 'foo is not a file!'
+    assert uut.xls is None
+    assert uut.open_xls('example/bedrock.xlsx') is None
     with pytest.raises(ValueError):
         uut.sheet_to_dict('bar')
 
@@ -376,6 +379,155 @@ def test_reminders_run_missing_spreadsheet():
     ])
     assert result == 1
     assert output == 'example/missing.xlsx is not a file!\n'
+
+
+class BytesResponse:
+    def __init__(self, data: bytes):
+        self._data = data
+
+    def read(self) -> bytes:
+        return self._data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
+def test_is_spreadsheet_url():
+    assert Reminders.is_spreadsheet_url('https://example.com/files/bedrock.xlsx')
+    assert Reminders.is_spreadsheet_url('  HTTP://example.com/bedrock.xlsx  ')
+    assert not Reminders.is_spreadsheet_url('example/bedrock.xlsx')
+    assert not Reminders.is_spreadsheet_url('file:///tmp/bedrock.xlsx')
+    assert not Reminders.is_spreadsheet_url('https://')
+
+
+def test_open_xls_spreadsheet_url():
+    url = 'https://example.com/files/bedrock.xlsx'
+    data = Path('example/bedrock.xlsx').read_bytes()
+    uut = Reminders()
+    with (
+        patch('reminders.reminders.urlopen', return_value=BytesResponse(data)),
+        patch('reminders.reminders.ExcelFile', wraps=ExcelFile) as mock_excel,
+    ):
+        error = uut.open_xls(url)
+    assert error is None
+    buffer = mock_excel.call_args.args[0]
+    assert isinstance(buffer, BytesIO)
+    assert buffer.getvalue() == data
+    assert len(uut.sheet_to_dict('Actions')) == 4
+
+
+def test_open_xls_spreadsheet_url_returns_error():
+    url = 'https://example.com/missing.xlsx'
+    uut = Reminders()
+    with (
+        patch('reminders.reminders.urlopen', side_effect=URLError('offline')),
+        redirect_stdout(StringIO()) as stdout,
+    ):
+        error = uut.open_xls(url)
+    assert uut.xls is None
+    assert stdout.getvalue() == ''
+    assert error == f'Could not download spreadsheet {url}: <urlopen error offline>'
+
+
+def test_reminders_check_spreadsheet_url():
+    url = 'https://example.com/files/bedrock.xlsx'
+    with patch(
+        'reminders.reminders.urlopen',
+        return_value=BytesResponse(Path('example/bedrock.xlsx').read_bytes()),
+    ) as mock_urlopen:
+        result, output = reminders_and_capture([
+            'check',
+            'example/config.ini',
+            '-s',
+            url,
+        ])
+    assert result == 0
+    assert output == 'Checked 4 action items\n'
+    mock_urlopen.assert_called_once_with(url)
+
+
+def test_reminders_check_spreadsheet_url_without_suffix():
+    url = 'https://example.com/spreadsheets/d/abc/export?format=xlsx'
+    with patch(
+        'reminders.reminders.urlopen',
+        return_value=BytesResponse(Path('example/bedrock.xlsx').read_bytes()),
+    ) as mock_urlopen:
+        result, output = reminders_and_capture([
+            'check',
+            'example/config.ini',
+            '-s',
+            url,
+        ])
+    assert result == 0
+    assert output == 'Checked 4 action items\n'
+    mock_urlopen.assert_called_once_with(url)
+
+
+def test_reminders_check_spreadsheet_url_in_config():
+    url = 'http://example.com/bedrock.xlsx'
+    config = Path('example/config.ini').read_text().replace(
+        'spreadsheet = bedrock.xlsx\n',
+        f'spreadsheet = {url}\n',
+    )
+    with TemporaryDirectory() as directory:
+        config_path = Path(directory) / 'config.ini'
+        config_path.write_text(config)
+        with patch(
+            'reminders.reminders.urlopen',
+            return_value=BytesResponse(Path('example/bedrock.xlsx').read_bytes()),
+        ) as mock_urlopen:
+            result, output = reminders_and_capture(['check', str(config_path)])
+    assert result == 0
+    assert output == 'Checked 4 action items\n'
+    mock_urlopen.assert_called_once_with(url)
+
+
+def test_reminders_show_spreadsheet_url_missing_person():
+    url = 'https://example.com/files/bedrock.xlsx'
+    with patch(
+        'reminders.reminders.urlopen',
+        return_value=BytesResponse(Path('example/bedrock.xlsx').read_bytes()),
+    ):
+        result, output = reminders_and_capture([
+            'show',
+            'example/config.ini',
+            '-s',
+            url,
+            '-p',
+            'Pebbles',
+        ])
+    assert result == 0
+    assert output.startswith('No open user actions found in')
+    assert f'{url} for Pebbles in the next 14 days' in output
+
+
+def test_reminders_spreadsheet_url_download_fails():
+    url = 'https://example.com/missing.xlsx'
+    with patch('reminders.reminders.urlopen', side_effect=URLError('offline')):
+        result, output = reminders_and_capture([
+            'check',
+            'example/config.ini',
+            '-s',
+            url,
+        ])
+    assert result == 1
+    assert output == f'Could not download spreadsheet {url}: <urlopen error offline>\n'
+
+
+def test_reminders_spreadsheet_url_empty_response():
+    url = 'https://example.com/empty.xlsx'
+    with patch('reminders.reminders.urlopen', return_value=BytesResponse(b'')):
+        result, output = reminders_and_capture([
+            'send',
+            'example/config.ini',
+            '-s',
+            url,
+        ])
+    assert result == 1
+    assert output == f'Could not download spreadsheet {url}: empty response\n'
 
 
 @patch('smtplib.SMTP.sendmail')
