@@ -64,15 +64,18 @@ def reminders_and_capture(args: list[str]) -> tuple[int, str]:
 
 def test_reminders_sheet_to_dict_errors():
     uut = Reminders()
+    assert uut.xls is None
     with pytest.raises(FileNotFoundError):
-        uut.sheet_to_dict('foo', 'bar')
+        uut.open_xls('foo')
+    uut.open_xls('example/bedrock.xlsx')
     with pytest.raises(ValueError):
-        uut.sheet_to_dict('example/bedrock.xlsx', 'bar')
+        uut.sheet_to_dict('bar')
 
 
 def test_reminders_sheet_to_dict_example_action():
     uut = Reminders()
-    items = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+    uut.open_xls('example/bedrock.xlsx')
+    items = uut.sheet_to_dict('Actions')
     assert len(items) == 4
     assert [item.get(ROW_HEADER) for item in items] == [f'Actions:{row}' for row in range(1, 5)]
     first = items[0]
@@ -90,7 +93,8 @@ def test_reminders_sheet_to_dict_example_action():
 
 def test_reminders_sheet_to_dict_example_user():
     uut = Reminders()
-    items = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
+    uut.open_xls('example/bedrock.xlsx')
+    items = uut.sheet_to_dict('Users')
     assert len(items) == 4
     assert [item.get(ROW_HEADER) for item in items] == [f'Users:{row}' for row in range(1, 5)]
     keys = set(['User', 'First', 'Email', 'Aliases', ROW_HEADER])
@@ -105,13 +109,15 @@ def test_reminders_sheet_to_dict_example_user():
 
 def test_reminders_sheet_to_dict_empty():
     uut = Reminders()
-    assert uut.sheet_to_dict('resources/empty.xlsx', 'Headers') == []
-    assert uut.sheet_to_dict('resources/empty.xlsx', 'Blank') == []
+    uut.open_xls('resources/empty.xlsx')
+    assert uut.sheet_to_dict('Headers') == []
+    assert uut.sheet_to_dict('Blank') == []
 
 
 def test_reminders_find_user():
     uut = Reminders()
-    users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
+    uut.open_xls('example/bedrock.xlsx')
+    users = uut.sheet_to_dict('Users')
     assert len(users) == 4
     fred = users[0]  # Fred is the first row
     wilma = users[1]
@@ -151,8 +157,9 @@ def test_reminders_find_user():
 def test_reminders_correlate_example():
     uut = Reminders()
     uut.config.parse_config('example/config.ini')  # correlation needs the fields initialized
-    users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
-    actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+    uut.open_xls('example/bedrock.xlsx')
+    users = uut.sheet_to_dict('Users')
+    actions = uut.sheet_to_dict('Actions')
     correlated = uut.correlate(users, actions)
     assert len(correlated) == len(users)
 
@@ -176,7 +183,8 @@ def test_reminders_correlate_example():
 def test_reminders_table():
     uut = Reminders()
     uut.config.parse_config('example/config.ini')  # table creation needs the fields initialized
-    actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+    uut.open_xls('example/bedrock.xlsx')
+    actions = uut.sheet_to_dict('Actions')
 
     expected = read_text('resources/all_actions.html')
     assert uut._create_table(actions, Format.HTML) == expected
@@ -191,7 +199,8 @@ def test_reminders_table():
 def test_reminders_validate_users():
     uut = Reminders()
     uut.config.parse_config('example/config.ini')  # correlation needs the fields initialized
-    users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
+    uut.open_xls('example/bedrock.xlsx')
+    users = uut.sheet_to_dict('Users')
 
     assert uut.validate_users(users) == []
 
@@ -217,7 +226,8 @@ def test_reminders_validate_users():
 def test_reminders_validate_users_unique():
     uut = Reminders()
     uut.config.parse_config('example/config.ini')
-    users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
+    uut.open_xls('example/bedrock.xlsx')
+    users = uut.sheet_to_dict('Users')
 
     users.append({
         ROW_HEADER: 'Users:5',
@@ -233,7 +243,7 @@ def test_reminders_validate_users_unique():
     ]
 
     # A shared alias is a duplicate even when the user names differ.
-    users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
+    users = uut.sheet_to_dict('Users')
     users[2].update({'Aliases': 'FF'})
     errors = uut.validate_users(users)
     assert errors == [
@@ -244,8 +254,9 @@ def test_reminders_validate_users_unique():
 def test_reminders_validate_actions():
     uut = Reminders()
     uut.config.parse_config('example/config.ini')  # correlation needs the fields initialized
-    actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
-    users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
+    uut.open_xls('example/bedrock.xlsx')
+    actions = uut.sheet_to_dict('Actions')
+    users = uut.sheet_to_dict('Users')
 
     assert uut.validate_actions(actions, users) == []
 
@@ -494,8 +505,9 @@ def test_reminders_substitute():
 def test_reminders_send_email_cc():
     uut = Reminders()
     uut.config.parse_config('example/config.ini')
-    users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
-    actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+    uut.open_xls('example/bedrock.xlsx')
+    users = uut.sheet_to_dict('Users')
+    actions = uut.sheet_to_dict('Actions')
     user = users[0]
     server = MagicMock()
 
@@ -537,8 +549,9 @@ def test_reminders_get_email_server_prompts(mock_getpass, mock_smtp):
 def test_reminders_prompt_for_what():
     uut = Reminders()
     uut.config.parse_config('example/config.ini')
-    users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
-    actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+    uut.open_xls('example/bedrock.xlsx')
+    users = uut.sheet_to_dict('Users')
+    actions = uut.sheet_to_dict('Actions')
     user = users[0]
     stdout = StringIO()
     with (
@@ -562,8 +575,9 @@ def test_reminders_prompt_for_what():
 def test_reminders_interactive_send_email(mock_prompt, mock_server, mock_send):
     uut = Reminders()
     uut.config.parse_config('example/config.ini')
-    users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
-    actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+    uut.open_xls('example/bedrock.xlsx')
+    users = uut.sheet_to_dict('Users')
+    actions = uut.sheet_to_dict('Actions')
     user_actions = [
         (users[0], actions[:1]),
         (users[1], actions[1:2]),
@@ -591,8 +605,9 @@ def test_reminders_interactive_send_email(mock_prompt, mock_server, mock_send):
 def test_reminders_interactive_exit(mock_prompt, mock_server, mock_send):
     uut = Reminders()
     uut.config.parse_config('example/config.ini')
-    users = uut.sheet_to_dict('example/bedrock.xlsx', 'Users')
-    actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+    uut.open_xls('example/bedrock.xlsx')
+    users = uut.sheet_to_dict('Users')
+    actions = uut.sheet_to_dict('Actions')
     user_actions = [
         (users[0], actions[:1]),
         (users[1], actions[1:2]),
@@ -753,7 +768,8 @@ def test_reminders_show_due_actions():
     assert result == 0
     uut = Reminders()
     uut.config.parse_config('example/config.ini')
-    actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+    uut.open_xls('example/bedrock.xlsx')
+    actions = uut.sheet_to_dict('Actions')
     by_id = {item.get('ID'): item for item in actions}
     # Overdue open items, in due-date order. SG1 is still open but not due yet,
     # and FS1 is closed.
@@ -775,7 +791,8 @@ def test_reminders_show_person_filter():
     assert result == 0
     uut = Reminders()
     uut.config.parse_config('example/config.ini')
-    actions = uut.sheet_to_dict('example/bedrock.xlsx', 'Actions')
+    uut.open_xls('example/bedrock.xlsx')
+    actions = uut.sheet_to_dict('Actions')
     fred_due = [item for item in actions if item.get('ID') == 'SG2']
     assert output == f"{uut._create_table(fred_due, Format.TEXT)}\n"
 
