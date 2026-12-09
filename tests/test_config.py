@@ -2,6 +2,7 @@ import pytest
 
 from reminders import CSECT_EMAIL
 from reminders import CSECT_MSG
+from reminders import CSECT_SCHEDULE
 from reminders import Configuration
 from reminders import SafeConfigParser
 
@@ -51,6 +52,11 @@ def test_config_example():
     assert uut.msg_close == '<p/><p>Thank you,</p><p>Mr. Slate<br/>Slate Rock and Gravel</p>'
     assert uut.msg_table_headers == ['ID', 'Action', 'User', 'Due Date', 'Notes']
     assert uut.msg_table_align == {'Action': 'l', 'Notes': 'l'}
+    assert uut.expression is None
+    assert uut.period == 'daily'
+    assert uut.time_of_day == '09:00'
+    assert uut.days_of_week is None
+    assert uut.days_of_month is None
 
     assert uut.check_config() == []
 
@@ -151,3 +157,62 @@ def test_config_table_align():
     config.set(CSECT_MSG, 'align', f"  , {hdr1}: r,   ,  {hdr2}: l  ,")
     uut.update_config(config)
     assert uut.msg_table_align == {hdr1: 'r', hdr2: 'l'}
+
+
+def test_config_schedule():
+    uut = Configuration()
+    config = SafeConfigParser()
+    config.read_string('[source]\nspreadsheet = bedrock.xlsx\n')
+    uut.update_config(config)
+    assert uut.expression is None
+    assert uut.period is None
+    assert uut.days_of_week is None
+    assert uut.time_of_day is None
+    assert uut.days_of_month is None
+
+    config.read('example/config.ini')
+    uut.update_config(config)
+    assert uut.expression is None
+    assert uut.period == 'daily'
+    assert uut.time_of_day == '09:00'
+    assert uut.days_of_week is None
+    assert uut.days_of_month is None
+
+    config.remove_option(CSECT_SCHEDULE, 'period')
+    uut.update_config(config)
+    assert uut.period == 'daily'
+
+    config.set(CSECT_SCHEDULE, 'period', '')
+    uut.update_config(config)
+    assert uut.period == 'daily'
+
+    config.set(CSECT_SCHEDULE, 'period', 'weekly')
+    config.set(CSECT_SCHEDULE, 'time_of_day', '18:45')
+    config.set(CSECT_SCHEDULE, 'days_of_week', ' monday, , friday ')
+    config.set(CSECT_SCHEDULE, 'days_of_month', '1, 15')
+    uut.update_config(config)
+    assert uut.period == 'weekly'
+    assert uut.time_of_day == '18:45'
+    assert uut.days_of_week == ['monday', 'friday']
+    assert uut.days_of_month == ['1', '15']
+
+    config.set(CSECT_SCHEDULE, 'days_of_week', ', ,')
+    config.set(CSECT_SCHEDULE, 'days_of_month', '')
+    uut.update_config(config)
+    assert uut.days_of_week == ['monday', 'friday']
+    assert uut.days_of_month == ['1', '15']
+
+    config.set(CSECT_SCHEDULE, 'expression', '0 9 * * 1-5')
+    uut.update_config(config)
+    assert uut.expression == '0 9 * * 1-5'
+
+    config.set(CSECT_SCHEDULE, 'expression', '')
+    uut.update_config(config)
+    assert uut.expression == '0 9 * * 1-5'
+
+    spaced = SafeConfigParser()
+    spaced.read_string('[schedule]\nexpression =   hourly  \nperiod =   daily  \ntime_of_day =   09:15  \n')
+    uut.update_config(spaced)
+    assert uut.expression == 'hourly'
+    assert uut.period == 'daily'
+    assert uut.time_of_day == '09:15'

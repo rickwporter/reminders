@@ -52,6 +52,7 @@ The configuration file is the means for providing the inputs to generate the ema
 * **source** - spreadsheet tabs and fields
 * **email** - server and address information
 * **message** - information included in the message message
+* **schedule** - when the `schedule` command sends reminders
 
 More details about each section below.
 
@@ -95,6 +96,28 @@ Here are the fields:
 The **preamble** and **close** allow for templating from the User values. The format is HTML for special things (e.g. `<br/>`, `<p/>`). The `{}` denotes a field that will be replaced with something from the User tab. For example, `{First Name}` would get replace with the value from the user's `First Name` column in the user tab.
 
 The **columns** is a comma delimted list of Action columns in the table sent to users. The **align** is used to change from the default alignment (centered); it is a comma delimited list of the form `column-name:alignment` where alignment is `l`, `r`, or `c`.
+
+### Section "schedule"
+
+This section tells the `schedule` command when to send reminders. `send`, `show`, and `check` ignore the section. `--when` overrides the whole section.
+
+When **expression** is not empty, it is the schedule and the other fields in this section are ignored. Otherwise those fields are built into a cron expression.
+
+Here are the fields:
+* **expression** - a cron expression such as `0 9 * * 1`, or a short form: `hourly`, `daily`, `daily 09:00`, `weekly`, `monday 09:30`, or `every day at 09:00`. `weekly` means Sunday.
+* **period** - `hourly`, `daily`, `weekly`, or `monthly`. Used when **expression** is empty.
+* **time_of_day** - clock time `HH:MM`. The default is `00:00`. When **period** is `hourly`, only the minute is used, so `09:15` runs every hour at minute 15. The hourly default is minute `00`.
+* **days_of_week** - comma-separated weekday names (`monday, friday`) or numbers `0`-`7` (`0` and `7` are Sunday). Applies to `hourly`, `daily`, and `weekly`. `weekly` defaults to Sunday.
+* **days_of_month** - comma-separated days `1`-`31`, or a range such as `1-5`. Applies to `hourly`, `daily`, and `monthly`. `monthly` defaults to the 1st.
+
+Set **days_of_week** or **days_of_month**, not both. `weekly` does not use **days_of_month**, and `monthly` does not use **days_of_week**.
+
+```ini
+[schedule]
+period = weekly
+days_of_week = monday, friday
+time_of_day = 09:30
+```
 
 ## Example
 

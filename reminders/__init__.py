@@ -1,5 +1,6 @@
 from reminders.configuration import CSECT_EMAIL
 from reminders.configuration import CSECT_MSG
+from reminders.configuration import CSECT_SCHEDULE
 from reminders.configuration import Configuration
 from reminders.configuration import SafeConfigParser
 from reminders.exceptions import AmbiguousUser
@@ -15,6 +16,7 @@ __all__ = [
     'AmbiguousUser',
     'CSECT_EMAIL',
     'CSECT_MSG',
+    'CSECT_SCHEDULE',
     'Configuration',
     'EmailServerException',
     'Format',
