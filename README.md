@@ -36,8 +36,8 @@ Here's a quick explanation of each sub-command:
 * `check` validates the configuration, the users, and every action item. Each action item needs an id, an assignee, and a due date. User field values cannot be duplicated, and every assignee must match a user.
 
 The spreadsheet is taken from the first of these that is set:
-* `-s|--spreadsheet` - Excel spreadsheet to query
-* **source/spreadsheet** in the configuration file
+* `-s|--spreadsheet` - Excel spreadsheet to query. A file path or an `http`/`https` URL.
+* **source/spreadsheet** in the configuration file. Same path or URL rules as `--spreadsheet`.
 
 Other options:
 * `-d|--days` - specifies how many days before the item is due. Currently, defaults to 14 days.
@@ -60,7 +60,7 @@ More details about each section below.
 This section identifes fields that are important for determinig which action items need a reminder, where to send the reminders, and how to correlate the actions and users. 
 
 Here are the fields:
-* **spreadsheet** - Excel spreadsheet to query. The `--spreadsheet` argument overrides this value.
+* **spreadsheet** - Excel spreadsheet to query: a file path or an `http`/`https` URL. The `--spreadsheet` argument overrides this value.
 * **user_id** - Used to correlate users in the actions and users tabs. This field must be present in both tabs
 * **tab_users** - Used to identify the spreadsheet tab containing User fields
     * **email_addr** - Column that contains the "target" email address
