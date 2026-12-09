@@ -66,6 +66,7 @@ DaysOption = Annotated[
 class Reminders:
     def __init__(self, config: Configuration | None = None):
         self.config = config if config is not None else Configuration()
+        self.xls: ExcelFile | None = None
 
     def print(self, *args, **kwargs) -> None:
         """
@@ -73,18 +74,24 @@ class Reminders:
         """
         print(*args, **kwargs)
 
-    def sheet_to_dict(self, filename: str, sheetname: str) -> list[dict]:
+    def open_xls(self, filename: str) -> None:
         """
-        Open the Excel file and parse the items in the specified sheet to a list of
+        Open the Excel workbook and keep it for later sheet reads.
+        """
+        assert self.xls is None  # this is a one-time operation
+        self.xls = ExcelFile(filename)
+
+    def sheet_to_dict(self, sheetname: str) -> list[dict]:
+        """
+        Parse the items in the specified sheet of the open workbook to a list of
         dictionaries, where the dictionary property names align with the sheet header
         column strings.
         """
-        with ExcelFile(filename) as xls:
-            sheet = xls.parse(sheetname)
-            result = sheet.to_dict(orient='records')
-            for row, item in enumerate(result, start=1):
-                item[ROW_HEADER] = f"{sheetname}:{row}"
-            return result
+        sheet = self.xls.parse(sheetname)
+        result = sheet.to_dict(orient='records')
+        for row, item in enumerate(result, start=1):
+            item[ROW_HEADER] = f"{sheetname}:{row}"
+        return result
 
     def find_users(self, users: list[dict], username: str) -> list[dict]:
         """
@@ -475,13 +482,14 @@ def get_user_actions(
     by user. Exits when the workbook data is invalid or nothing is due.
     """
     spreadsheet_path = Path(reminders.config.spreadsheet)
-    users = reminders.sheet_to_dict(str(spreadsheet_path), reminders.config.tab_user)
+    reminders.open_xls(str(spreadsheet_path))
+    users = reminders.sheet_to_dict(reminders.config.tab_user)
     errors = reminders.validate_users(users)
     if errors:
         print(f"Invalid users: {NL}{NL.join(errors)}")
         raise typer.Exit(2)
 
-    actions = reminders.sheet_to_dict(str(spreadsheet_path), reminders.config.tab_action)
+    actions = reminders.sheet_to_dict(reminders.config.tab_action)
     errors = reminders.validate_actions(actions, users)
     if errors:
         print(f"Invalid actions: {NL}{NL.join(errors)}")
@@ -573,12 +581,12 @@ def check_reminders(
 ) -> None:
     """Check that users are unique and every assignee is found by find_users()."""
     reminders = create_reminders(config, spreadsheet)
-    spreadsheet_path = Path(reminders.config.spreadsheet)
+    reminders.open_xls(str(Path(reminders.config.spreadsheet)))
 
-    users = reminders.sheet_to_dict(str(spreadsheet_path), reminders.config.tab_user)
+    users = reminders.sheet_to_dict(reminders.config.tab_user)
     user_errors = reminders.validate_users(users)
 
-    actions = reminders.sheet_to_dict(str(spreadsheet_path), reminders.config.tab_action)
+    actions = reminders.sheet_to_dict(reminders.config.tab_action)
     action_errors = reminders.validate_actions(actions, users)
     if user_errors or action_errors:
         if user_errors:
