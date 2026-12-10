@@ -28,12 +28,15 @@ This program includes many fields to generate emails. The configuration file is 
 uv run reminders send config.ini
 uv run reminders show config.ini
 uv run reminders check config.ini
+uv run reminders schedule config.ini
+uv run reminders schedule config.ini --when "monday 09:30"
 ```
 
 Here's a quick explanation of each sub-command:
 * `send` emails people about open action items that are due. 
 * `show` prints those items as a table. 
 * `check` validates the configuration, the users, and every action item. Each action item needs an id, an assignee, and a due date. User field values cannot be duplicated, and every assignee must match a user.
+* `schedule` runs `send` on the schedule built from the **scheduling** section. `--when` overrides that section. When the email password is not in the config file, the command prompts once and reuses that password for later sends. There is no interactive mode. `--days` works the same way as on `send`.
 
 The spreadsheet is taken from the first of these that is set:
 * `-s|--spreadsheet` - Excel spreadsheet to query. A file path or an `http`/`https` URL.
@@ -43,6 +46,12 @@ Other options:
 * `-d|--days` - specifies how many days before the item is due. Currently, defaults to 14 days.
 * `-p|--person` - used to target at a specific person
 * `-i|--interactive` - `send` only. Provides interactive mode where you can skip single users, or just view.
+
+The schedule is taken from the first of these that is set:
+* `-w|--when` - a cron expression such as `0 9 * * 1`, or a short form: `hourly`, `daily`, `daily 09:00`, `weekly`, `monday 09:30`, or `every day at 09:00`. `weekly` means Sunday.
+* The **scheduling** section in the configuration file. A non-empty `expression` is used as the schedule. Otherwise `period`, `time_of_day`, `days_of_week`, and `days_of_month` are built into a cron expression.
+
+The command sleeps until the next time, sends, and then waits for the following one. Stop it with Ctrl+C.
 
 These options may change over time, so consutling the current `--help` is the best way to see what you are doing.
 

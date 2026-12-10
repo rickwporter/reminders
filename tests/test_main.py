@@ -2,6 +2,7 @@ import os
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from smtplib import SMTPAuthenticationError
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.error import URLError
@@ -9,9 +10,11 @@ from urllib.error import URLError
 import pytest
 from typer.testing import CliRunner
 
+from reminders import Configuration
 from reminders import Format
 from reminders import Reminders
 from reminders.main import app
+from reminders.main import schedule_expression
 
 
 MAX_WIDTH = 1000
@@ -538,3 +541,385 @@ def test_cli_help():
     assert "--spreadsheet" in check_help.stdout
     for flag in ('--person', '--days', '--interactive'):
         assert flag not in check_help.stdout
+
+
+@pytest.mark.usefixtures("terminal_width_env")
+def test_schedule_help():
+    result = CliRunner().invoke(app, ['--help'])
+    assert result.exit_code == 0
+    assert (
+        "Send action items on a schedule. "
+        "Prompts once for the email password when it is not configured."
+    ) in result.stdout
+
+    schedule_help = CliRunner().invoke(app, ['schedule', '--help'])
+    assert schedule_help.exit_code == 0
+    assert "CONFIG-FILE      <str>  Configuration file [required]" in schedule_help.stdout
+    assert "SCHEDULE" not in schedule_help.stdout
+    for flag in ('--when', '-w', '--spreadsheet', '--person', '--days'):
+        assert flag in schedule_help.stdout
+    assert "Overrides the scheduling section" in schedule_help.stdout
+    assert "[default: 14]" in schedule_help.stdout
+    assert "--interactive" not in schedule_help.stdout
+    assert "-i" not in schedule_help.stdout
+
+    for command in ('send', 'show', 'check'):
+        other = CliRunner().invoke(app, [command, '--help'])
+        assert other.exit_code == 0
+        assert "--when" not in other.stdout
+
+
+def test_blank_expression_uses_component_fields():
+    loaded = Configuration()
+    loaded.expression = '   '
+    loaded.period = 'daily'
+    loaded.time_of_day = '09:00'
+    assert schedule_expression(loaded, '  ') == '0 9 * * *'
+
+
+def test_schedule_prompts_once_for_password():
+    sleeps = []
+
+    def fake_sleep(_delay):
+        sleeps.append(_delay)
+        if len(sleeps) >= 3:
+            raise KeyboardInterrupt
+
+    with (
+        patch('reminders.main.time.sleep', side_effect=fake_sleep),
+        patch('reminders.main.getpass', side_effect=['   ', 's3cret']) as mock_getpass,
+        patch('reminders.reminders.SMTP') as mock_smtp,
+    ):
+        result, output = reminders_and_capture([
+            'schedule',
+            'example/config.ini',
+            '-s',
+            'example/bedrock.xlsx',
+        ])
+    assert result == 0
+    assert mock_getpass.call_count == 2
+    mock_getpass.assert_called_with('slate@slaterockandgravel.com email password:')
+    instance = mock_smtp.return_value
+    assert instance.login.call_count == 2
+    assert instance.login.call_args_list == [
+        (('slate@slaterockandgravel.com', 's3cret'),),
+        (('slate@slaterockandgravel.com', 's3cret'),),
+    ]
+    assert output.endswith('Stopped scheduled reminder sends\n')
+
+
+def test_schedule_continues_after_send_exits():
+    sleeps = []
+
+    def fake_sleep(_delay):
+        sleeps.append(_delay)
+        if len(sleeps) >= 2:
+            raise KeyboardInterrupt
+
+    with TemporaryDirectory() as directory:
+        config = write_example_config(directory)
+        with (
+            patch('reminders.main.time.sleep', side_effect=fake_sleep),
+            patch('reminders.reminders.getpass', side_effect=AssertionError('prompted for password')),
+        ):
+            result, output = reminders_and_capture([
+                'schedule',
+                config,
+                '-s',
+                'example/bedrock.xlsx',
+                '-p',
+                'Pebbles',
+            ])
+    assert result == 0
+    assert len(sleeps) == 2
+    assert 'No open user actions found' in output
+    assert output.endswith('Stopped scheduled reminder sends\n')
+
+
+def test_schedule_continues_after_mail_failure():
+    sleeps = []
+
+    def fake_sleep(_delay):
+        sleeps.append(_delay)
+        if len(sleeps) >= 2:
+            raise KeyboardInterrupt
+
+    with TemporaryDirectory() as directory:
+        config = write_example_config(directory)
+        with (
+            patch('reminders.main.time.sleep', side_effect=fake_sleep),
+            patch('reminders.reminders.SMTP') as mock_smtp,
+            patch('reminders.reminders.getpass', side_effect=AssertionError('prompted for password')),
+        ):
+            mock_smtp.return_value.login.side_effect = SMTPAuthenticationError(535, b'bad credentials')
+            result, output = reminders_and_capture([
+                'schedule',
+                config,
+                '--when',
+                'hourly',
+                '-s',
+                'example/bedrock.xlsx',
+                '-p',
+                'fred',
+                '-d',
+                '30',
+            ])
+    assert result == 0
+    assert len(sleeps) == 2
+    mock_smtp.return_value.login.assert_called_once_with('slate@slaterockandgravel.com', 'abc123')
+    assert 'FAILED: Email server authentication failed: 535 bad credentials' in output
+    assert output.count('Next reminder send at') == 2
+    assert output.endswith('Stopped scheduled reminder sends\n')
+
+
+def test_schedule_continues_after_failed_send():
+    sleeps = []
+
+    def fake_sleep(_delay):
+        sleeps.append(_delay)
+        if len(sleeps) >= 2:
+            raise KeyboardInterrupt
+
+    with (
+        patch('reminders.main.time.sleep', side_effect=fake_sleep),
+        patch('reminders.main.getpass', return_value='s3cret'),
+    ):
+        result, output = reminders_and_capture([
+            'schedule',
+            'resources/bad_users.ini',
+            '--when',
+            'hourly',
+            '-s',
+            'example/bedrock.xlsx',
+        ])
+    assert result == 0
+    assert len(sleeps) == 2
+    assert 'Invalid users:' in output
+    assert 'FAILED: exit code 2' in output
+    assert output.count('Next reminder send at') == 2
+    assert output.endswith('Stopped scheduled reminder sends\n')
+
+
+def test_schedule_rejects_invalid_schedule():
+    with TemporaryDirectory() as directory:
+        config = write_example_config(directory)
+        with patch('reminders.main.time.sleep') as mock_sleep:
+            result, output = reminders_and_capture([
+                'schedule',
+                config,
+                '--when',
+                'whenever',
+                '-s',
+                'example/bedrock.xlsx',
+            ])
+    assert result == 8
+    assert output.startswith("Invalid schedule 'whenever'.")
+    mock_sleep.assert_not_called()
+
+
+def test_schedule_missing_config():
+    result, output = reminders_and_capture([
+        'schedule',
+        'resources/missing_config.ini',
+    ])
+    assert result == 4
+    assert output == 'resources/missing_config.ini is not a file\n'
+
+
+def test_schedule_missing_period():
+    text = Path('example/config.ini').read_text().replace('period = daily\n', '').replace('time_of_day = 09:00\n', '')
+    with TemporaryDirectory() as directory:
+        config_path = Path(directory) / 'config.ini'
+        config_path.write_text(text)
+        with patch('reminders.main.time.sleep') as mock_sleep:
+            result, output = reminders_and_capture([
+                'schedule',
+                str(config_path),
+                '-s',
+                'example/bedrock.xlsx',
+            ])
+    assert result == 8
+    assert output == (
+        'Missing schedule: pass --when or set scheduling/expression '
+        'or scheduling/period in the config file\n'
+    )
+    mock_sleep.assert_not_called()
+
+
+def test_schedule_rejects_invalid_configured_period():
+    text = Path('example/config.ini').read_text().replace('period = daily', 'period = whenever')
+    with TemporaryDirectory() as directory:
+        config_path = Path(directory) / 'config.ini'
+        config_path.write_text(text)
+        with patch('reminders.main.time.sleep') as mock_sleep:
+            result, output = reminders_and_capture([
+                'schedule',
+                str(config_path),
+                '-s',
+                'example/bedrock.xlsx',
+            ])
+    assert result == 8
+    assert output == "Invalid scheduling/period 'whenever'. Use hourly, daily, weekly, or monthly.\n"
+    mock_sleep.assert_not_called()
+
+
+def test_schedule_expression_replaces_component_fields():
+    def fake_sleep(_delay):
+        raise KeyboardInterrupt
+
+    with TemporaryDirectory() as directory:
+        config = write_example_config(directory)
+        text = Path(config).read_text().replace(
+            'period = daily\n',
+            'expression = hourly\nperiod = whenever\n',
+        )
+        Path(config).write_text(text)
+        with (
+            patch('reminders.main.time.sleep', side_effect=fake_sleep),
+            patch('reminders.reminders.getpass', side_effect=AssertionError('prompted for password')),
+        ):
+            result, output = reminders_and_capture([
+                'schedule',
+                config,
+                '-s',
+                'example/bedrock.xlsx',
+            ])
+    assert result == 0
+    assert '(0 * * * *)' in output
+    assert '(0 9 * * *)' not in output
+    assert output.endswith('Stopped scheduled reminder sends\n')
+
+
+def test_schedule_rejects_invalid_expression():
+    text = Path('example/config.ini').read_text().replace(
+        'period = daily\n',
+        'expression = whenever\nperiod = daily\n',
+    )
+    with TemporaryDirectory() as directory:
+        config_path = Path(directory) / 'config.ini'
+        config_path.write_text(text)
+        with patch('reminders.main.time.sleep') as mock_sleep:
+            result, output = reminders_and_capture([
+                'schedule',
+                str(config_path),
+                '-s',
+                'example/bedrock.xlsx',
+            ])
+    assert result == 8
+    assert output.startswith("Invalid schedule 'whenever'.")
+    mock_sleep.assert_not_called()
+
+
+def test_schedule_builds_weekly_from_config():
+    def fake_sleep(_delay):
+        raise KeyboardInterrupt
+
+    with TemporaryDirectory() as directory:
+        config = write_example_config(directory)
+        text = Path(config).read_text()
+        text = text.replace('period = daily\n', 'period = weekly\n')
+        text = text.replace(
+            'time_of_day = 09:00\n',
+            'time_of_day = 09:30\ndays_of_week = monday, friday\n',
+        )
+        Path(config).write_text(text)
+        with patch('reminders.main.time.sleep', side_effect=fake_sleep):
+            result, output = reminders_and_capture([
+                'schedule',
+                config,
+                '--when',
+                '   ',
+                '-s',
+                'example/bedrock.xlsx',
+            ])
+    assert result == 0
+    assert '(30 9 * * 1,5)' in output
+    assert output.endswith('Stopped scheduled reminder sends\n')
+
+
+def test_schedule_rejects_interactive():
+    rejected = CliRunner().invoke(app, [
+        'schedule',
+        'example/config.ini',
+        '--interactive',
+    ])
+    assert rejected.exit_code != 0
+    assert 'No such option: --interactive' in rejected.stderr
+
+    short = CliRunner().invoke(app, [
+        'schedule',
+        'example/config.ini',
+        '-i',
+    ])
+    assert short.exit_code != 0
+    assert 'No such option: -i' in short.stderr
+
+
+def test_schedule_sends_on_schedule():
+    sleeps = []
+
+    def fake_sleep(_delay):
+        sleeps.append(_delay)
+        if len(sleeps) >= 2:
+            raise KeyboardInterrupt
+
+    with TemporaryDirectory() as directory:
+        config = write_example_config(directory)
+        text = Path(config).read_text().replace(
+            'period = daily\n',
+            'expression = monday 09:30\nperiod = daily\n',
+        )
+        Path(config).write_text(text)
+        with (
+            patch('reminders.main.time.sleep', side_effect=fake_sleep),
+            patch('reminders.reminders.SMTP') as mock_smtp,
+            patch('reminders.reminders.getpass', side_effect=AssertionError('prompted for password')),
+        ):
+            result, output = reminders_and_capture([
+                'schedule',
+                config,
+                '--when',
+                'hourly',
+                '-s',
+                'example/bedrock.xlsx',
+                '-p',
+                'fred',
+                '-d',
+                '30',
+            ])
+    assert result == 0
+    assert len(sleeps) == 2
+    assert all(delay >= 0 for delay in sleeps)
+    instance = mock_smtp.return_value
+    instance.login.assert_called_once_with('slate@slaterockandgravel.com', 'abc123')
+    assert instance.sendmail.call_count == 1
+    assert output.count('Next reminder send at') == 2
+    assert '(0 * * * *)' in output
+    assert '(30 9 * * 1)' not in output
+    assert '(0 9 * * *)' not in output
+    assert (
+        'Sending emails about items due in the next 30 days:\n'
+        '    Fred Flintstone: 1\n'
+    ) in output
+    assert output.endswith('Stopped scheduled reminder sends\n')
+
+
+def test_schedule_uses_configured_when():
+    def fake_sleep(_delay):
+        raise KeyboardInterrupt
+
+    with TemporaryDirectory() as directory:
+        config = write_example_config(directory)
+        with (
+            patch('reminders.main.time.sleep', side_effect=fake_sleep),
+            patch('reminders.reminders.getpass', side_effect=AssertionError('prompted for password')),
+        ):
+            result, output = reminders_and_capture([
+                'schedule',
+                config,
+                '-s',
+                'example/bedrock.xlsx',
+            ])
+    assert result == 0
+    assert '(0 9 * * *)' in output
+    assert output.endswith('Stopped scheduled reminder sends\n')
