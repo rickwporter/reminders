@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-reminders = "reminders.reminders:app"
+reminders = "reminders.main:app"
 
 [dependency-groups]
 dev = [
