@@ -16,6 +16,7 @@ from urllib.request import urlopen
 
 from reminders.configuration import Configuration
 from reminders.exceptions import AmbiguousUser
+from reminders.exceptions import EmailServerException
 from reminders.exceptions import MissingUser
 from reminders.types import Format
 from reminders.types import What
@@ -224,14 +225,28 @@ class Reminders:
 
     def get_email_server(self) -> SMTP:
         """
-        Simple "utility" to log into a mail server
+        Simple "utility" to log into a mail server.
+
+        Connection, TLS, and authentication failures are raised as
+        EmailServerException.
         """
         # log into the email server once
-        password = self.config.mail_password or getpass(f"{self.config.mail_from} email password:")
-        server = SMTP(self.config.mail_server, self.config.mail_port)
-        server.starttls()
-        server.login(self.config.mail_from, password)
-        return server
+        server = None
+        try:
+            password = self.config.mail_password or getpass(f"{self.config.mail_from} email password:")
+            server = SMTP(self.config.mail_server, self.config.mail_port)
+            server.starttls()
+            server.login(self.config.mail_from, password)
+            return server
+        except OSError as exc:
+            # SMTPException subclasses OSError, as do socket and TLS failures.
+            if server is not None:
+                try:
+                    server.close()
+                except Exception:
+                    # The login failure is what the caller needs; closing is best-effort.
+                    pass
+            raise EmailServerException(exc) from exc
 
     def send_email_via_server(self, server: SMTP, user: dict, actions: list[dict], days: int) -> None:
         """

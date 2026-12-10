@@ -3,6 +3,9 @@ from datetime import datetime
 from io import BytesIO
 from io import StringIO
 from pathlib import Path
+from smtplib import SMTPAuthenticationError
+from smtplib import SMTPConnectError
+from ssl import SSLError
 from unittest.mock import MagicMock
 from unittest.mock import patch
 from urllib.error import URLError
@@ -12,6 +15,7 @@ import pytest
 from pandas import ExcelFile
 
 from reminders import AmbiguousUser
+from reminders import EmailServerException
 from reminders import Format
 from reminders import MissingUser
 from reminders import Reminders
@@ -399,7 +403,69 @@ def test_reminders_get_email_server_prompts(mock_getpass, mock_smtp):
     instance = mock_smtp.return_value
     instance.starttls.assert_called_once_with()
     instance.login.assert_called_once_with(uut.config.mail_from, 's3cret')
+    instance.close.assert_not_called()
     assert server is instance
+
+
+@patch('reminders.reminders.SMTP')
+@patch('reminders.reminders.getpass', return_value='s3cret')
+def test_reminders_get_email_server_authentication_error(mock_getpass, mock_smtp):
+    uut = Reminders()
+    uut.config.parse_config('example/config.ini')
+    instance = mock_smtp.return_value
+    failure = SMTPAuthenticationError(535, b'5.7.8 authentication failed')
+    instance.login.side_effect = failure
+
+    with pytest.raises(EmailServerException) as caught:
+        uut.get_email_server()
+
+    err = caught.value
+    assert str(err) == 'Email server authentication failed: 535 5.7.8 authentication failed'
+    assert err.code == 535
+    assert err.error == '5.7.8 authentication failed'
+    assert err.__cause__ is failure
+    instance.starttls.assert_called_once_with()
+    instance.close.assert_called_once_with()
+    mock_getpass.assert_called_once_with(f"{uut.config.mail_from} email password:")
+
+
+@pytest.mark.parametrize('failure', [
+    pytest.param(SMTPConnectError(421, b'Service not available'), id='smtp-connect'),
+    pytest.param(ConnectionRefusedError(111, 'Connection refused'), id='connection-refused'),
+])
+@patch('reminders.reminders.SMTP')
+@patch('reminders.reminders.getpass', return_value='s3cret')
+def test_reminders_get_email_server_connect_failure(mock_getpass, mock_smtp, failure):
+    uut = Reminders()
+    uut.config.parse_config('example/config.ini')
+    mock_smtp.side_effect = failure
+
+    with pytest.raises(EmailServerException) as caught:
+        uut.get_email_server()
+
+    assert caught.value.__cause__ is failure
+    mock_smtp.return_value.close.assert_not_called()
+    mock_getpass.assert_called_once()
+
+
+@patch('reminders.reminders.SMTP')
+@patch('reminders.reminders.getpass', return_value='s3cret')
+def test_reminders_get_email_server_close_error(mock_getpass, mock_smtp):
+    uut = Reminders()
+    uut.config.parse_config('example/config.ini')
+    instance = mock_smtp.return_value
+    failure = SSLError('certificate verify failed')
+    instance.starttls.side_effect = failure
+    instance.close.side_effect = OSError('already closed')
+
+    with pytest.raises(EmailServerException) as caught:
+        uut.get_email_server()
+
+    assert str(caught.value) == 'Email server TLS failed: certificate verify failed'
+    assert caught.value.__cause__ is failure
+    instance.login.assert_not_called()
+    instance.close.assert_called_once_with()
+    mock_getpass.assert_called_once()
 
 
 def test_reminders_prompt_for_what():
