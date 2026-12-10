@@ -1,4 +1,9 @@
-class MissingUser(Exception):
+class RemindersException(Exception):
+    """Base class for all Remdinders exceptions to allow catching one exception type."""
+    pass
+
+
+class MissingUser(RemindersException):
     """
     Simple wrapper to format a missing user correctly.
     """
@@ -7,7 +12,7 @@ class MissingUser(Exception):
         super().__init__(message)
 
 
-class AmbiguousUser(Exception):
+class AmbiguousUser(RemindersException):
     """
     Simple wrapper to format errors
     """
