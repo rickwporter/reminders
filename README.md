@@ -28,12 +28,15 @@ This program includes many fields to generate emails. The configuration file is 
 uv run reminders send config.ini
 uv run reminders show config.ini
 uv run reminders check config.ini
+uv run reminders schedule config.ini
+uv run reminders schedule config.ini --when "monday 09:30"
 ```
 
 Here's a quick explanation of each sub-command:
 * `send` emails people about open action items that are due. 
 * `show` prints those items as a table. 
 * `check` validates the configuration, the users, and every action item. Each action item needs an id, an assignee, and a due date. User field values cannot be duplicated, and every assignee must match a user.
+* `schedule` runs `send` on the schedule built from the **scheduling** section. `--when` overrides that section. When the email password is not in the config file, the command prompts once and reuses that password for later sends. There is no interactive mode. `--days` works the same way as on `send`. A failed send is reported and the schedule continues, unless `schedule/error_out` is true or `--error-out` is passed. `--no-error-out` keeps going even when the config turns `error_out` on.
 
 The spreadsheet is taken from the first of these that is set:
 * `-s|--spreadsheet` - Excel spreadsheet to query. A file path or an `http`/`https` URL.
@@ -44,6 +47,12 @@ Other options:
 * `-p|--person` - used to target at a specific person
 * `-i|--interactive` - `send` only. Provides interactive mode where you can skip single users, or just view.
 
+The schedule is taken from the first of these that is set:
+* `-w|--when` - a cron expression such as `0 9 * * 1`, or a short form: `hourly`, `daily`, `daily 09:00`, `weekly`, `monday 09:30`, or `every day at 09:00`. `weekly` means Sunday.
+* The **scheduling** section in the configuration file. A non-empty `expression` is used as the schedule. Otherwise `period`, `time_of_day`, `days_of_week`, and `days_of_month` are built into a cron expression.
+
+The command sleeps until the next time, sends, and then waits for the following one. Stop it with Ctrl+C.
+
 These options may change over time, so consutling the current `--help` is the best way to see what you are doing.
 
 ## Configuration File
@@ -52,6 +61,7 @@ The configuration file is the means for providing the inputs to generate the ema
 * **source** - spreadsheet tabs and fields
 * **email** - server and address information
 * **message** - information included in the message message
+* **schedule** - when the `schedule` command sends reminders
 
 More details about each section below.
 
@@ -95,6 +105,29 @@ Here are the fields:
 The **preamble** and **close** allow for templating from the User values. The format is HTML for special things (e.g. `<br/>`, `<p/>`). The `{}` denotes a field that will be replaced with something from the User tab. For example, `{First Name}` would get replace with the value from the user's `First Name` column in the user tab.
 
 The **columns** is a comma delimted list of Action columns in the table sent to users. The **align** is used to change from the default alignment (centered); it is a comma delimited list of the form `column-name:alignment` where alignment is `l`, `r`, or `c`.
+
+### Section "schedule"
+
+This section tells the `schedule` command when to send reminders. `send`, `show`, and `check` ignore the section. `--when` overrides the whole section.
+
+When **expression** is not empty, it is the schedule and **period**, **time_of_day**, **days_of_week**, and **days_of_month** are ignored. Otherwise those fields are built into a cron expression. **error_out** is independent of the expression.
+
+Here are the fields:
+* **expression** - a cron expression such as `0 9 * * 1`, or a short form: `hourly`, `daily`, `daily 09:00`, `weekly`, `monday 09:30`, or `every day at 09:00`. `weekly` means Sunday.
+* **period** - `hourly`, `daily`, `weekly`, or `monthly`. Used when **expression** is empty.
+* **time_of_day** - clock time `HH:MM`. The default is `00:00`. When **period** is `hourly`, only the minute is used, so `09:15` runs every hour at minute 15. The hourly default is minute `00`.
+* **days_of_week** - comma-separated weekday names (`monday, friday`) or numbers `0`-`7` (`0` and `7` are Sunday). Applies to `hourly`, `daily`, and `weekly`. `weekly` defaults to Sunday.
+* **days_of_month** - comma-separated days `1`-`31`, or a range such as `1-5`. Applies to `hourly`, `daily`, and `monthly`. `monthly` defaults to the 1st.
+* **error_out** - `true` or `false`. When true, a failed send stops the schedule and the command exits with a non-zero code. A mail failure exits with code 1. A send that already exited, such as invalid users, keeps that exit code. The default is false, so the failure is printed and the schedule continues. `--error-out` and `--no-error-out` override this value.
+
+Set **days_of_week** or **days_of_month**, not both. `weekly` does not use **days_of_month**, and `monthly` does not use **days_of_week**.
+
+```ini
+[schedule]
+period = weekly
+days_of_week = monday, friday
+time_of_day = 09:30
+```
 
 ## Example
 

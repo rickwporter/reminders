@@ -5,6 +5,7 @@ from configparser import ConfigParser
 ###############################################################################
 CSECT_EMAIL = 'email'
 CSECT_MSG = 'message'
+CSECT_SCHEDULE = 'schedule'
 CSECT_SOURCE = 'source'
 
 
@@ -20,7 +21,7 @@ class SafeConfigParser(ConfigParser):
 
 class Configuration:
     """
-    Spreadsheet, email, and message settings used to build reminder emails.
+    Spreadsheet, email, message, and schedule settings used to build reminder emails.
     """
     def __init__(self):
         self.spreadsheet = None
@@ -41,6 +42,12 @@ class Configuration:
         self.msg_table_headers = None
         self.msg_table_align = None
         self.msg_close = None
+        self.expression = None
+        self.period = None
+        self.days_of_week = None
+        self.time_of_day = None
+        self.days_of_month = None
+        self.error_out = None
 
     def parse_config(self, filename: str) -> None:
         config = SafeConfigParser()
@@ -51,6 +58,18 @@ class Configuration:
     def _to_list(original: str) -> list[str]:
         """Turn the original string into a list of strings, split by ','."""
         return [_.strip() for _ in original.split(',') if _.strip()]
+
+    @staticmethod
+    def _as_bool(value: str) -> bool | None:
+        """Parse a config boolean. Blank is handled by the caller."""
+        key = value.strip().lower()
+        if not key:
+            return None
+        try:
+            return ConfigParser.BOOLEAN_STATES[key]
+        except KeyError:
+            # TODO: warning???
+            return None
 
     def update_config(self, config: SafeConfigParser) -> None:
         self.spreadsheet = config.get(CSECT_SOURCE, 'spreadsheet') or self.spreadsheet
@@ -82,6 +101,13 @@ class Configuration:
                 name = parts[0]
                 align = parts[1]
                 self.msg_table_align.update({name: align})
+
+        self.expression = config.get(CSECT_SCHEDULE, 'expression') or self.expression
+        self.period = config.get(CSECT_SCHEDULE, 'period') or self.period
+        self.time_of_day = config.get(CSECT_SCHEDULE, 'time_of_day') or self.time_of_day
+        self.days_of_week = self._to_list(config.get(CSECT_SCHEDULE, 'days_of_week')) or self.days_of_week
+        self.days_of_month = self._to_list(config.get(CSECT_SCHEDULE, 'days_of_month')) or self.days_of_month
+        self.error_out = self._as_bool(config.get(CSECT_SCHEDULE, 'error_out')) or self.error_out
         return
 
     def check_config(self) -> list[str]:
