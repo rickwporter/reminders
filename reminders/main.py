@@ -26,7 +26,7 @@ app = typer.Typer(no_args_is_help=True, help="Manage action items in a spreadshe
 
 ConfigFileArgument = Annotated[
     str,
-    typer.Argument(metavar="CONFIG-FILE", help="Configuration file"),
+    typer.Argument(metavar="CONFIG-FILE", envvar="REMINDERS_CONFIG", help="Configuration file"),
 ]
 SpreadsheetOption = Annotated[
     str | None,

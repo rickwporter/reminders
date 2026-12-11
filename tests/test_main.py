@@ -524,20 +524,20 @@ def test_cli_help():
 
     send_help = CliRunner().invoke(app, ['send', '--help'])
     assert send_help.exit_code == 0
-    assert "CONFIG-FILE      <str>  Configuration file [required]" in send_help.stdout
+    assert "CONFIG-FILE      <str>  Configuration file [env var: REMINDERS_CONFIG] [required]" in send_help.stdout
     for flag in ('--spreadsheet', '--person', '--days', '--interactive', '-i'):
         assert flag in send_help.stdout
 
     show_help = CliRunner().invoke(app, ['show', '--help'])
     assert show_help.exit_code == 0
-    assert "CONFIG-FILE      <str>  Configuration file [required]" in show_help.stdout
+    assert "CONFIG-FILE      <str>  Configuration file [env var: REMINDERS_CONFIG] [required]" in show_help.stdout
     for flag in ('--spreadsheet', '--person', '--days'):
         assert flag in show_help.stdout
     assert "--interactive" not in show_help.stdout
 
     check_help = CliRunner().invoke(app, ['check', '--help'])
     assert check_help.exit_code == 0
-    assert "CONFIG-FILE      <str>  Configuration file [required]" in check_help.stdout
+    assert "CONFIG-FILE      <str>  Configuration file [env var: REMINDERS_CONFIG] [required]" in check_help.stdout
     assert "--spreadsheet" in check_help.stdout
     for flag in ('--person', '--days', '--interactive'):
         assert flag not in check_help.stdout
@@ -554,7 +554,7 @@ def test_schedule_help():
 
     schedule_help = CliRunner().invoke(app, ['schedule', '--help'])
     assert schedule_help.exit_code == 0
-    assert "CONFIG-FILE      <str>  Configuration file [required]" in schedule_help.stdout
+    assert "CONFIG-FILE      <str>  Configuration file [env var: REMINDERS_CONFIG] [required]" in schedule_help.stdout
     assert "SCHEDULE" not in schedule_help.stdout
     for flag in ('--when', '-w', '--spreadsheet', '--person', '--days', '--error-out', '--no-error-out'):
         assert flag in schedule_help.stdout
