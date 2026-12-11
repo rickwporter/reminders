@@ -170,8 +170,20 @@ No more users
 example %
 ```
 
-## TODO
-* Create a Docker container
+## Docker
+
+Build an image whose entrypoint is the `reminders` script:
+
+```sh
+docker build -t reminders .
+docker run --rm reminders --help
+```
+
+Mount the directory that holds the configuration file and spreadsheet. Paths in the config are resolved from `/work`:
+
+```sh
+docker run --rm -v "$PWD:/work" reminders send config.ini
+```
 
 ## Contributing
 

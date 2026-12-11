@@ -1,0 +1,29 @@
+name: Docker
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types:
+      - opened
+      - synchronize
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dump GitHub context
+        env:
+          GITHUB_CONTEXT: ${{ toJson(github) }}
+        run: echo "$GITHUB_CONTEXT"
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build --tag reminders:ci .
+      - name: Verify reminders runs
+        run: |
+          docker run --rm reminders:ci --help | tee /tmp/reminders-help.txt
+          grep -F -q "Manage action items in a spreadsheet." /tmp/reminders-help.txt
+          grep -F -q "send" /tmp/reminders-help.txt
+          grep -F -q "show" /tmp/reminders-help.txt
+          grep -F -q "check" /tmp/reminders-help.txt
