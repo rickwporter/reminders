@@ -26,6 +26,11 @@ lint: ## Check code formatting
 	$(UV_RUN) ruff check
 
 ###########
+##@ Container
+container: ## Build the container
+	docker build --tag reminders:local .
+
+###########
 ##@ Test
 test: ## Runs the tests
 	$(UV_RUN) pytest -vv --showlocals
