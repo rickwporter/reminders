@@ -62,6 +62,17 @@ WhenOption = Annotated[
         show_default=False,
     ),
 ]
+ErrorOutOption = Annotated[
+    bool | None,
+    typer.Option(
+        "--error-out/--no-error-out",
+        help=(
+            "Exit when a scheduled send fails. Overrides scheduling/error_out in the config file. "
+            "The default is to report the failure and keep going."
+        ),
+        show_default=False,
+    ),
+]
 
 
 ###############################################################################
@@ -316,10 +327,14 @@ def schedule_reminders(
     spreadsheet: SpreadsheetOption = None,
     person: PersonOption = None,
     days: DaysOption = 14,
+    error_out: ErrorOutOption = None,
 ) -> None:
     """Send reminder emails on a schedule. A prompted password is kept in memory."""
     reminders = create_reminders(config, spreadsheet)
     expression = schedule_expression(reminders.config, when)
+    # The flag overrides the config. When neither is set, a failed send is reported and the loop continues.
+    if error_out is None:
+        error_out = reminders.config.error_out
     password = remember_mail_password(reminders, None)
     try:
         while True:
@@ -340,10 +355,14 @@ def schedule_reminders(
                 )
             except RemindersException as ex:
                 print(f"FAILED: {ex}")
+                if error_out:
+                    raise typer.Exit(1)
             except typer.Exit as ex:
-                # A send run can exit after it finishes. Keep the schedule going.
+                # A send run can exit after it finishes. Exit 0 means nothing was due.
                 if ex.exit_code != 0:
                     print(f"FAILED: exit code {ex.exit_code}")
+                    if error_out:
+                        raise typer.Exit(ex.exit_code)
     except KeyboardInterrupt:
         print("Stopped scheduled reminder sends")
         raise typer.Exit(0)

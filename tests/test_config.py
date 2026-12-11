@@ -169,6 +169,7 @@ def test_config_schedule():
     assert uut.days_of_week is None
     assert uut.time_of_day is None
     assert uut.days_of_month is None
+    assert uut.error_out is None
 
     config.read('example/config.ini')
     uut.update_config(config)
@@ -177,6 +178,7 @@ def test_config_schedule():
     assert uut.time_of_day == '09:00'
     assert uut.days_of_week is None
     assert uut.days_of_month is None
+    assert uut.error_out is True
 
     config.remove_option(CSECT_SCHEDULE, 'period')
     uut.update_config(config)
@@ -216,3 +218,29 @@ def test_config_schedule():
     assert uut.expression == 'hourly'
     assert uut.period == 'daily'
     assert uut.time_of_day == '09:15'
+
+
+@pytest.mark.parametrize('value', ['true', 'TRUE', 'yes', 'on', '1', '  true  '])
+def test_config_error_out_true(value):
+    uut = Configuration()
+    config = SafeConfigParser()
+    config.read_string(f'[schedule]\nerror_out = {value}\n')
+    uut.update_config(config)
+    assert uut.error_out is True
+
+
+@pytest.mark.parametrize('value', ['false', 'no', 'off', '0', 'maybe', '   '])
+def test_config_error_out_ignores_false_blank_and_invalid(value):
+    uut = Configuration()
+    config = SafeConfigParser()
+    config.read_string(f'[schedule]\nerror_out = {value}\n')
+    uut.update_config(config)
+    assert uut.error_out is None
+
+    config.set(CSECT_SCHEDULE, 'error_out', 'true')
+    uut.update_config(config)
+    assert uut.error_out is True
+
+    config.set(CSECT_SCHEDULE, 'error_out', value)
+    uut.update_config(config)
+    assert uut.error_out is True

@@ -556,9 +556,10 @@ def test_schedule_help():
     assert schedule_help.exit_code == 0
     assert "CONFIG-FILE      <str>  Configuration file [required]" in schedule_help.stdout
     assert "SCHEDULE" not in schedule_help.stdout
-    for flag in ('--when', '-w', '--spreadsheet', '--person', '--days'):
+    for flag in ('--when', '-w', '--spreadsheet', '--person', '--days', '--error-out', '--no-error-out'):
         assert flag in schedule_help.stdout
     assert "Overrides the scheduling section" in schedule_help.stdout
+    assert "Exit when a scheduled send fails" in schedule_help.stdout
     assert "[default: 14]" in schedule_help.stdout
     assert "--interactive" not in schedule_help.stdout
     assert "-i" not in schedule_help.stdout
@@ -567,6 +568,7 @@ def test_schedule_help():
         other = CliRunner().invoke(app, [command, '--help'])
         assert other.exit_code == 0
         assert "--when" not in other.stdout
+        assert "--error-out" not in other.stdout
 
 
 def test_blank_expression_uses_component_fields():
@@ -646,6 +648,8 @@ def test_schedule_continues_after_mail_failure():
 
     with TemporaryDirectory() as directory:
         config = write_example_config(directory)
+        # The example turns error_out on. This test is the case where it is left unset.
+        Path(config).write_text(Path(config).read_text().replace('error_out = true\n', ''))
         with (
             patch('reminders.main.time.sleep', side_effect=fake_sleep),
             patch('reminders.reminders.SMTP') as mock_smtp,
@@ -697,6 +701,105 @@ def test_schedule_continues_after_failed_send():
     assert 'Invalid users:' in output
     assert 'FAILED: exit code 2' in output
     assert output.count('Next reminder send at') == 2
+    assert output.endswith('Stopped scheduled reminder sends\n')
+
+
+def test_schedule_error_out_on_mail_failure():
+    sleeps = []
+
+    def fake_sleep(_delay):
+        sleeps.append(_delay)
+        if len(sleeps) >= 3:
+            raise KeyboardInterrupt
+
+    with TemporaryDirectory() as directory:
+        config = write_example_config(directory)
+        Path(config).write_text(Path(config).read_text().replace('error_out = true', 'error_out = false'))
+        with (
+            patch('reminders.main.time.sleep', side_effect=fake_sleep),
+            patch('reminders.reminders.SMTP') as mock_smtp,
+            patch('reminders.reminders.getpass', side_effect=AssertionError('prompted for password')),
+        ):
+            mock_smtp.return_value.login.side_effect = SMTPAuthenticationError(535, b'bad credentials')
+            result, output = reminders_and_capture([
+                'schedule',
+                config,
+                '--error-out',
+                '--when',
+                'hourly',
+                '-s',
+                'example/bedrock.xlsx',
+                '-p',
+                'fred',
+                '-d',
+                '30',
+            ])
+    assert result == 1
+    assert len(sleeps) == 1
+    mock_smtp.return_value.login.assert_called_once_with('slate@slaterockandgravel.com', 'abc123')
+    assert 'FAILED: Email server authentication failed: 535 bad credentials' in output
+    assert 'Stopped scheduled reminder sends' not in output
+
+
+def test_schedule_error_out_from_config():
+    sleeps = []
+
+    def fake_sleep(_delay):
+        sleeps.append(_delay)
+        if len(sleeps) >= 3:
+            raise KeyboardInterrupt
+
+    text = Path('resources/bad_users.ini').read_text() + '\n[schedule]\nerror_out = true\n'
+    with TemporaryDirectory() as directory:
+        config_path = Path(directory) / 'config.ini'
+        config_path.write_text(text)
+        with (
+            patch('reminders.main.time.sleep', side_effect=fake_sleep),
+            patch('reminders.main.getpass', return_value='s3cret'),
+        ):
+            result, output = reminders_and_capture([
+                'schedule',
+                str(config_path),
+                '--when',
+                'hourly',
+                '-s',
+                'example/bedrock.xlsx',
+            ])
+    assert result == 2
+    assert len(sleeps) == 1
+    assert 'Invalid users:' in output
+    assert 'FAILED: exit code 2' in output
+    assert 'Stopped scheduled reminder sends' not in output
+
+
+def test_schedule_no_error_out_overrides_config():
+    sleeps = []
+
+    def fake_sleep(_delay):
+        sleeps.append(_delay)
+        if len(sleeps) >= 2:
+            raise KeyboardInterrupt
+
+    text = Path('resources/bad_users.ini').read_text() + '\n[schedule]\nerror_out = yes\n'
+    with TemporaryDirectory() as directory:
+        config_path = Path(directory) / 'config.ini'
+        config_path.write_text(text)
+        with (
+            patch('reminders.main.time.sleep', side_effect=fake_sleep),
+            patch('reminders.main.getpass', return_value='s3cret'),
+        ):
+            result, output = reminders_and_capture([
+                'schedule',
+                str(config_path),
+                '--no-error-out',
+                '--when',
+                'hourly',
+                '-s',
+                'example/bedrock.xlsx',
+            ])
+    assert result == 0
+    assert len(sleeps) == 2
+    assert 'FAILED: exit code 2' in output
     assert output.endswith('Stopped scheduled reminder sends\n')
 
 
